@@ -27,6 +27,10 @@ jobs:
           npm run check
           git diff --exit-code -- '纸页-本地阅读器.html'
 
+      # 更新日志的两张版本表方向相反（总表倒序、逐版升序），手插很容易插错
+      - name: Check changelog order
+        run: npm run check:doc
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

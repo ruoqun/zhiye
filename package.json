@@ -10,7 +10,8 @@
     "build:min": "node build/build.mjs --min",
     "check": "node build/build.mjs --check",
     "test": "python3 tests/run_all.py",
-    "serve": "python3 -m http.server 8099"
+    "serve": "python3 -m http.server 8099",
+    "check:doc": "python3 build/tools/changelog.py --check"
   },
   "devDependencies": {
     "esbuild": "^0.28.2"

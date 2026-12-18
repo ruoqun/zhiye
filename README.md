@@ -74,6 +74,7 @@ npm ci                 # 只装 esbuild（唯一开发依赖，不进成品）
 npm run build          # src/ → 纸页-本地阅读器.html（顺序拼接，字节级可复现）
 npm run build:min      # → dist/纸页-本地阅读器.min.html（esbuild 压缩，约 −31%）
 npm run check          # 语法门禁 + 版本号一致性 + 产物与 src/ 是否同步（CI 用）
+npm run check:doc      # 更新日志两张版本表的顺序（总表倒序、逐版升序，CI 用）
 npm test               # 十条端到端回归（需要 python3 + playwright）
 ```
 
