@@ -1,0 +1,96 @@
+/* ---------- 手机端适配 ---------- */
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+
+/* 去掉系统那层灰蓝高亮以后，可点的行/菜单项要自己给按下反馈。
+   这些元素的入场动画 book-in 占了 opacity/transform/filter（fill-mode: both 会盖掉 :active 里的同名属性），
+   所以按下态只能用背景色，取和 hover 同一档强度。 */
+.row:active, .bmk:active, .menu-item:active, .sys-item:active, .fs-hits button:active { background: var(--surface-2); }
+.toc button:active, .bm button:active, .srl button:active { background: var(--rd-btn-bg); }
+
+/* 没有 hover 的输入方式下，原本"悬停才露出"的删除按钮要常驻，否则在手机上点不到 */
+@media (hover: none) {
+  .bmk-del, .bm-del { opacity: 1; }
+}
+@media (max-width: 820px) {
+  /* 顶栏：搜索独占一行，功能按钮留在右上 */
+  .topbar { flex-wrap: wrap; row-gap: 8px; column-gap: 8px; padding: 8px 12px; }
+  .topbar .search { order: 9; flex: 1 1 100%; max-width: none; min-width: 0; }
+  .topbar .search input { height: 38px; }
+  .topbar .topbar-right { gap: 4px; }
+  /* 排序与外观收进设置弹窗，顶栏只留视图、设置与导入 */
+  .topbar .t-tt-group #btn-sort, .topbar .t-tt-group #btn-theme { display: none; }
+  .topbar #btn-pick { height: 36px; padding: 0 12px; font-size: 13px; gap: 6px; }
+  .src-chip { display: none; }
+  /* 模式胶囊：和上面的搜索框留出呼吸感 */
+  .toolbar { padding: 14px 14px 10px; gap: 10px; row-gap: 8px; flex-wrap: wrap; }
+  .toolbar .t-tabs { flex: 0 1 auto; max-width: 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .toolbar .t-tabs::-webkit-scrollbar { display: none; }
+  .toolbar .t-tab { flex: 0 0 auto; }
+  /* 统计：三列一行，最后一行不满也居中 */
+  .statrow { padding: 0 14px 12px; }
+  .stats { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 4px; }
+  .stat { flex: 0 0 calc(33.333% - 3px); align-items: center; padding: 4px 2px; }
+  .stat-num { font-size: 24px; }
+  /* 书架 */
+  .content { padding: 8px 14px calc(30px + env(safe-area-inset-bottom)); }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 22px 14px; }
+  .cover-title { font-size: 14px; left: 18px; bottom: 16px; max-width: calc(100% - 28px); }
+  .cover-author { left: 18px; bottom: 6px; font-size: 10px; }
+  .resume { padding: 16px; gap: 12px; }
+  /* 列表视图：收掉进度条，只留文字，避免右列被挤断 */
+  .row, .row-head { grid-template-columns: 40px minmax(0, 1fr) 52px 30px; gap: 10px; padding-left: 10px; padding-right: 10px; }
+  .row-prog { justify-content: flex-end; gap: 0; white-space: nowrap; }
+  .row-prog .bar { display: none; }
+  /* 书签：收窄丝带与留白，时间只留相对值 */
+  .bmk-list { gap: 22px; }
+  .bmk { grid-template-columns: 22px minmax(0, 1fr); gap: 11px; padding: 9px 10px; }
+  .bmk-rib { width: 22px; height: 32px; font-size: 11px; }
+  .bmk-book { gap: 11px; padding: 0 10px 7px; }
+  .bmk-book-cover { width: 22px; height: 30px; }
+  .bmk-del { opacity: .5; margin-right: 0; }
+  .bmk-t { font-size: 13px; }
+  /* 首屏 */
+  .hero { min-height: auto; padding: 26px 2px 44px; }
+  .hero-books { width: 172px; height: 140px; margin-bottom: 20px; }
+  .hero-book { width: 86px; height: 116px; margin-left: -43px; font-size: 30px; }
+  .hero h1 { font-size: clamp(26px, 7.2vw, 34px); }
+  .hero p { font-size: 14px; line-height: 1.75; margin-bottom: 22px; }
+  .hero-actions { flex-direction: column; align-items: stretch; width: 100%; max-width: 320px; margin-inline: auto; gap: 10px; }
+  .hero-actions .btn { width: 100%; height: 46px; justify-content: center; }
+  .hero .hero-note { font-size: 12.5px; line-height: 1.8; max-width: 100%; margin-top: 16px; }
+  .hero-steps { flex-wrap: wrap; justify-content: center; gap: 12px 20px; margin-top: 26px; padding-top: 18px; }
+  /* 弹窗 */
+  .layer { padding: 12px; }
+  .modal { width: 100%; max-height: calc(100dvh - 24px); border-radius: 18px; }
+  .modal-head { padding: 14px 16px 10px; }
+  .modal-body { padding: 2px 16px 16px; }
+  .modal-foot { padding: 10px 16px calc(14px + env(safe-area-inset-bottom)); flex-wrap: wrap; }
+  .modal-foot .btn { flex: 1 1 auto; justify-content: center; }
+  /* 全书架检索面板 */
+  .fs { border-radius: 14px; }
+  .fs-head { padding: 10px 14px; gap: 8px; }
+}
+@media (max-width: 700px) {
+  /* 阅读器：侧栏改为整屏抽屉 */
+  .rd-panel { top: 0; bottom: 0; width: 100%; max-width: none; border: 0; --panel-translate-x: 100%; padding-top: env(safe-area-inset-top); }
+  .rd-panel-head { padding: 12px 14px; }
+  .rd-bar--top { padding: 0 10px; }
+  .rd-bar--bottom { padding: 4px 10px calc(8px + env(safe-area-inset-bottom)); }
+  .rd-actions { flex-wrap: nowrap; overflow-x: auto; justify-content: center; gap: 0; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+  .rd-actions::-webkit-scrollbar { display: none; }
+  .rd-actions .rbtn { flex: 0 1 auto; min-width: 50px; height: 44px; padding: 0 4px; }
+  .rd-head-title small { display: none; }
+  .reader { --rd-pb: calc(58px + env(safe-area-inset-bottom)); }
+  .rd-status--l, .rd-status--r { bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .rd-progress { gap: 8px; }
+  .rd-pct { min-width: 36px; font-size: 11px; }
+  .sel-pop { max-width: calc(100vw - 16px); }
+  .toast-wrap { left: 12px; right: 12px; bottom: calc(20px + env(safe-area-inset-bottom)); transform: none; }
+  .toast { max-width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader, .rd-flow, .rd-bar, .rd-edge, .rd-panel, .rd-status, .rd-curtain, .rd-next, .rd-curtain-inner, .toc button, .seg button, .sw, .rbtn { transition: none !important; animation: none !important; }
+  .reader { opacity: 1; transform: none; }
+  .rd-panel[data-open="true"] { transform: none; filter: none; }
+}
+

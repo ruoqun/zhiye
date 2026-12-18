@@ -1,0 +1,109 @@
+/* ---- 多选：长按书卡进来，卡片描边 + 勾角，底部浮一条动作栏 ---- */
+.book.is-sel .t-tilt-card { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: var(--r-md); }
+.book.is-sel .cover { filter: brightness(.94) saturate(.9); }
+.row.is-sel { background: color-mix(in oklch, var(--accent) 10%, transparent); box-shadow: inset 3px 0 0 var(--accent); }
+.sel-tick {
+  position: absolute; left: 8px; top: 8px; width: 22px; height: 22px; z-index: 4;
+  display: grid; place-items: center; border-radius: var(--r-pill);
+  background: var(--accent); color: var(--accent-ink);
+  box-shadow: 0 2px 8px -2px color-mix(in oklch, var(--accent) 70%, transparent);
+  animation: sel-in var(--duration-fast, .16s) var(--ease-smooth-out) both;
+}
+.sel-tick .ic { width: 14px; height: 14px; }
+@keyframes sel-in { from { transform: scale(.5); opacity: 0 } to { transform: none; opacity: 1 } }
+.selbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+  display: flex; align-items: center; gap: 2px; padding: 8px 10px calc(8px + env(safe-area-inset-bottom));
+  background: color-mix(in oklch, var(--surface) 92%, transparent);
+  backdrop-filter: blur(16px) saturate(1.2); -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  border-top: 1px solid var(--line); box-shadow: 0 -8px 30px -18px oklch(0 0 0 / .35);
+  animation: selbar-in var(--duration, .22s) var(--ease-smooth-out) both;
+}
+@keyframes selbar-in { from { transform: translateY(100%) } to { transform: none } }
+.selbar[hidden] { display: none; }
+.selbar-n {
+  flex: 0 0 auto; min-width: 46px; padding-right: 6px; font-size: 13px; color: var(--ink-2);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.selbar-n b { color: var(--ink); font-size: 15px; font-weight: 600; }
+.selbtn {
+  flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  padding: 6px 2px; border: 0; background: none; color: var(--ink-2); cursor: pointer;
+  border-radius: var(--r-sm); font-size: 11px; line-height: 1.2; transition: background var(--duration-fast, .16s), color var(--duration-fast, .16s);
+}
+.selbtn .ic { width: 19px; height: 19px; }
+.selbtn:hover { background: var(--surface-2); color: var(--ink); }
+.selbtn:active { background: var(--surface-2); transform: scale(.96); }
+.selbtn--danger .ic { color: oklch(0.55 0.19 25); }
+.selbtn--danger:hover { color: oklch(0.55 0.19 25); }
+/* 宽屏上动作条居中收窄，避免五个按钮被摊到 1200px 两端 */
+@media (min-width: 760px) {
+  .selbar { justify-content: center; gap: 26px; padding-inline: 24px; }
+  .selbar-n { min-width: 0; padding-right: 14px; }
+  .selbtn { flex: 0 0 auto; min-width: 74px; }
+}
+body.is-selecting .content { padding-bottom: 96px; }
+/* 选择态里重绘不重播入场动画：批量操作会不停地重画书架，一闪一闪很吵 */
+body.is-selecting .site-foot { display: none; }
+@media (max-width: 640px) { body.is-selecting .content { padding-bottom: calc(88px + env(safe-area-inset-bottom)); } }
+.book.is-broken .book-title, .row.is-broken .row-title { color: var(--muted); }
+.book-cover { position: relative; aspect-ratio: 3 / 4; margin-bottom: 12px; --lift: 0px; }
+@media (hover: hover) and (pointer: fine) {
+  .book:hover .book-cover { --lift: -6px; }
+}
+.book-cover > .t-tilt-card, .resume .t-tilt-card { position: absolute; inset: 0; }
+.resume .t-tilt-card { border-radius: 3px 7px 7px 3px; }
+.resume .cover::before { width: 8px; }
+.resume .cover::after { inset: 5px 5px 5px 12px; }
+.resume .cover-title, .resume .cover-author, .resume .cover-tag, .resume .cover-ghost { display: none; }
+.resume .cover-ghost { display: block; font-size: 44px; top: auto; bottom: -6px; left: 0; right: 0; text-align: center; opacity: .35; }
+.detail .t-tilt-card { position: relative; }
+.book-fav {
+  position: absolute; right: 10px; bottom: 10px; z-index: 2;
+  width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  background: rgb(0 0 0 / .32); backdrop-filter: blur(6px); color: rgb(255 255 255 / .85);
+  opacity: 0; transform: scale(.9);
+  transition: opacity var(--duration-quick) var(--ease-out), transform var(--duration-quick) var(--ease-bounce), background var(--duration-quick);
+}
+.book-fav[data-liked="true"], .book:focus-within .book-fav { opacity: 1; transform: scale(1); }
+@media (hover: hover) and (pointer: fine) {
+  .book:hover .book-fav { opacity: 1; transform: scale(1); }
+  .book-fav:hover { background: rgb(0 0 0 / .5); }
+}
+.book-fav[data-liked="true"] { color: var(--like-color); }
+.book-fav .ic { width: 16px; height: 16px; }
+.book-more {
+  position: absolute; left: 10px; bottom: 10px; z-index: 2;
+  width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center;
+  background: rgb(0 0 0 / .32); backdrop-filter: blur(6px); color: rgb(255 255 255 / .85);
+  opacity: 0; transform: scale(.9);
+  transition: opacity var(--duration-quick) var(--ease-out), transform var(--duration-quick) var(--ease-bounce), background var(--duration-quick);
+}
+.book:focus-within .book-more { opacity: 1; transform: scale(1); }
+@media (hover: hover) and (pointer: fine) {
+  .book:hover .book-more { opacity: 1; transform: scale(1); }
+  .book-more:hover { background: rgb(0 0 0 / .5); }
+}
+.book-more .ic { width: 16px; height: 16px; }
+.book-title { font-size: 14px; font-weight: 500; margin: 0 0 3px; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; text-wrap: pretty; padding: 0 2px; min-height: 2.8em; }
+.book-meta { font-size: 12px; color: var(--muted); padding: 0 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.book-bar { height: 3px; border-radius: 2px; background: var(--line); margin: 8px 2px 0; overflow: hidden; }
+.book-bar i { display: block; height: 100%; background: var(--accent); border-radius: 2px; }
+/* 格式标注：和 book-meta 同字号同色，只是位置在进度条下面——
+   之前两版都栽在「比正文弱一档」上：10px、11px 再加两成透明，等于没有 */
+.book-fmt { flex: none; margin: 6px 2px 0; line-height: 1.35; }
+.fmt-chip {
+  display: inline-block; flex: none; font-size: 12px; letter-spacing: .06em;
+  font-variant-numeric: tabular-nums; white-space: nowrap; text-transform: uppercase;
+  /* 三道保险：颜色、不继承任何透明填充、不被父级淡出连累。
+     之前查不出原因时先加着——成本为零，真碰上继承下来的 -webkit-text-fill-color 也不至于消失 */
+  color: var(--ink-2); -webkit-text-fill-color: currentColor; opacity: 1;
+}
+.fmt-chip--inline { margin-right: 7px; }
+/* 文件夹进度：读完（实色）/ 在读（半调）/ 未读（浅底），三段同一条 */
+.book-bar--tier { display: flex; height: 4px; background: color-mix(in oklch, var(--accent) 20%, transparent); }
+.book-bar--tier i { border-radius: 0; }
+.book-bar--tier .t-done { background: var(--accent); }
+.book-bar--tier .t-read { background: color-mix(in oklch, var(--accent) 62%, transparent); }
+.row-prog .book-bar--tier { flex: 1; margin: 0; }
+

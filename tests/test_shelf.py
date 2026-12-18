@@ -1,0 +1,135 @@
+"""书架交互：倾斜、收藏、搜索与范围、页签、多选、开书返回、弹窗焦点、排序菜单。
+
+这一条最容易在改 UI 时被碰坏，跑一遍十几秒，比手点快。
+"""
+
+import sys
+
+from common import Checks, browser, load_books, open_shelf, page, server
+from playwright.sync_api import sync_playwright
+
+
+def main():
+    c = Checks('书架交互')
+    with server() as u, sync_playwright() as pw, browser(pw) as b, page(b) as pg:
+        open_shelf(pg, u, wait=900)
+        load_books(pg, 'table-test.epub', '测试txt.txt', 'svg-test.epub', wait=3200)
+        c.eq('三本书上架', pg.evaluate("()=>document.querySelectorAll('.book').length"), 3)
+
+        bb = pg.query_selector('.book .book-cover').bounding_box()
+        pg.mouse.move(bb['x'] + bb['width'] * 0.3, bb['y'] + bb['height'] * 0.3)
+        pg.wait_for_timeout(140)
+        pg.mouse.move(bb['x'] + bb['width'] * 0.7, bb['y'] + bb['height'] * 0.6)
+        pg.wait_for_timeout(240)
+        c('鼠标倾斜生效', pg.evaluate(
+            "()=>{const k=document.querySelector('.t-tilt-card');"
+            "return !!k&&k.style.getPropertyValue('--tilt-ry')!==''}"))
+
+        pg.evaluate("()=>document.querySelector('.book .book-fav').click()")
+        pg.wait_for_timeout(600)
+        c('收藏可切换', pg.evaluate(
+            "()=>{const id=document.querySelector('.book').dataset.id;"
+            "return !!window.Zhijian.S.cfg.books[id].favorite}"))
+
+        pg.fill('#search-input', 'table')
+        pg.wait_for_timeout(700)
+        c.eq('搜索过滤', pg.evaluate("()=>document.querySelectorAll('.book').length"), 1)
+        pg.fill('#search-input', '')
+        pg.wait_for_timeout(500)
+
+        pg.click('#search-scope')
+        pg.wait_for_timeout(500)
+        c('搜索范围菜单弹出', pg.evaluate("()=>!!document.querySelector('.menu, .t-menu, [role=menu]')"))
+        pg.keyboard.press('Escape')
+        pg.wait_for_timeout(350)
+
+        pg.evaluate("""()=>{const t=[...document.querySelectorAll('#mode-tabs .t-tab')]
+            .find(x=>x.textContent.includes('标签')); if(t)t.click()}""")
+        pg.wait_for_timeout(600)
+        c.eq('页签切到标签', pg.evaluate("()=>window.Zhijian.S.cfg.shelf.mode"), 'tag')
+        pg.evaluate("()=>document.querySelectorAll('#mode-tabs .t-tab')[0].click()")
+        pg.wait_for_timeout(450)
+
+        pg.evaluate("""()=>{const k=document.querySelector('.book');
+            k.dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true}))}""")
+        pg.wait_for_timeout(500)
+        c('Ctrl 点击进多选', pg.evaluate("()=>!!(window.Zhijian.Sel&&window.Zhijian.Sel.on)"))
+        pg.keyboard.press('Escape')
+        pg.wait_for_timeout(450)
+        c('Esc 退出多选', pg.evaluate("()=>!(window.Zhijian.Sel&&window.Zhijian.Sel.on)"))
+
+        pg.evaluate("""()=>document.querySelector('.book .book-cover')
+            .dispatchEvent(new MouseEvent('click',{bubbles:true}))""")
+        pg.wait_for_timeout(2200)
+        c('能从书架打开书', pg.evaluate("()=>!!window.Zhijian.Reader.isOpen"))
+        pg.keyboard.press('Escape')
+        pg.wait_for_timeout(800)
+
+        pg.click('#btn-settings')
+        pg.wait_for_timeout(650)
+        c('设置打开且焦点在内', pg.evaluate(
+            "()=>{const m=document.getElementById('modal');"
+            "return !m.hidden&&m.contains(document.activeElement)}"))
+        pg.keyboard.press('Escape')
+        pg.wait_for_timeout(550)
+        c.eq('关设置把焦点还给按钮', pg.evaluate("()=>document.activeElement.id"), 'btn-settings')
+
+        pg.click('#btn-sort')
+        pg.wait_for_timeout(450)
+        c('排序菜单弹出', pg.evaluate("()=>!!document.querySelector('.menu')"))
+        pg.keyboard.press('Escape')
+        pg.wait_for_timeout(300)
+
+        # 统计块的两套口径：
+        #   四格（本藏书 / 在读 / 未读 / 读完）永远是视图范围的全量 —— 它们是筛选入口，
+        #   被自己筛掉就点不回去了（v2.28.3 修的 bug：点「本在读 0」整排变 0）。
+        #   字数与阅读时长跟着筛选走 —— 点「本读完」就该是「这些读完的书一共多少字、读了多久」。
+        pg.evaluate("""()=>{const Z=window.Zhijian,S=Z.S;const ids=[...S.books.keys()];
+            S.cfg.books[ids[0]].finished=true;S.cfg.books[ids[0]].percent=1;
+            S.cfg.books[ids[1]].percent=0;Z.Store.schedule();Z.renderShelf()}""")
+        pg.wait_for_timeout(1300)
+
+        KEYS = ('books', 'reading', 'unread', 'done')
+
+        def nums():
+            return pg.evaluate("""()=>{const g={};document.querySelectorAll('#stats .stat')
+                .forEach((d)=>{g[d.dataset.k]=+d.querySelector('.stat-num').textContent});return g}""")
+
+        def four(v):
+            return {k: v.get(k) for k in KEYS}
+
+        before = nums()
+        c.eq('三本书的统计：本藏书 3', before.get('books'), 3)
+        c.eq('一本读完、其余未读', (before.get('done'), before.get('reading')), (1, 0))
+        c('全部视图下有字数', before.get('words', 0) > 0)
+
+        pg.evaluate("""()=>document.querySelector('#stats .stat[data-filter="reading"]').click()""")
+        pg.wait_for_timeout(1300)
+        after = nums()
+        c.eq('点「本在读 0」后四格不跟着归零', four(after), four(before))
+        c.eq('点「本在读 0」后字数归零', after.get('words'), 0)
+        c.eq('点「本在读 0」后列表为空', pg.evaluate("()=>document.querySelectorAll('.book').length"), 0)
+
+        pg.evaluate("""()=>document.querySelector('#stats .stat[data-filter="done"]').click()""")
+        pg.wait_for_timeout(1300)
+        done = nums()
+        c.eq('点「本读完」后本藏书仍是 3', done.get('books'), 3)
+        c.eq('点「本读完」后四格仍是全量', four(done), four(before))
+        c(f'点「本读完」后字数只剩那一本（{done.get("words")} < {before.get("words")}）',
+          0 < done.get('words', 0) < before.get('words', 0))
+        c.eq('点「本读完」后列表只剩 1 本', pg.evaluate("()=>document.querySelectorAll('.book').length"), 1)
+        c.eq('当前高亮落在「本读完」',
+             pg.evaluate("()=>[...document.querySelectorAll('.stat.is-on')].map((x)=>x.dataset.k)"), ['done'])
+
+        pg.evaluate("""()=>document.querySelector('#stats .stat[data-filter="all"]').click()""")
+        pg.wait_for_timeout(1300)
+        back = nums()
+        c.eq('点回「本藏书」后列出全部 3 本', pg.evaluate("()=>document.querySelectorAll('.book').length"), 3)
+        c.eq('点回「本藏书」后字数恢复全量', back.get('words'), before.get('words'))
+
+        c.eq('pageerror 为 0', pg.errs, [])
+    return c.finish()
+
+
+if __name__ == '__main__':
+    sys.exit(main())

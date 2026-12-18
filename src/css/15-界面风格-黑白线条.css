@@ -1,0 +1,207 @@
+/* ---------- 10. 界面风格：黑白线条（mono） ----------
+   只有黑白两级 + 一条 1px 线。没有阴影、没有模糊、没有渐变、没有彩色：
+   层次全部靠边框和字重区分，书封从彩色渐变改成白底黑框加一条黑书脊。
+   与「苹果」相反，这套是放开字距的排印感，不是收紧的系统感。 */
+html[data-skin="mono"] {
+  --font-sans: "Helvetica Neue", Helvetica, Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-serif: var(--font-sans);
+  --r-sm: 2px;
+  --r-md: 4px;
+  --r-lg: 6px;
+  --r-pill: 3px;
+  --shadow-1: none;
+  --shadow-2: none;
+  --shadow-3: none;
+  --ease-smooth-out: cubic-bezier(.2, 0, 0, 1);
+  --ease-out: cubic-bezier(.2, 0, 0, 1);
+  --ease-bounce: cubic-bezier(.2, 0, 0, 1);
+  --modal-scale: .98;
+}
+html[data-skin="mono"][data-mode="light"] {
+  color-scheme: light;
+  --bg: #FFFFFF;
+  --surface: #FFFFFF;
+  --surface-2: #F4F4F4;
+  --ink: #0A0A0A;
+  --ink-2: #3C3C3C;
+  --muted: #8A8A8A;
+  --line: #E2E2E2;
+  --accent: #0A0A0A;
+  --accent-ink: #FFFFFF;
+  --tt-bg: #0A0A0A;
+  --tt-fg: #FFFFFF;
+  --tabs-bar-bg: transparent;
+  --tabs-pill-bg: #0A0A0A;
+}
+html[data-skin="mono"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #000000;
+  --surface-2: #141414;
+  --ink: #FFFFFF;
+  --ink-2: #C4C4C4;
+  --muted: #7A7A7A;
+  --line: #262626;
+  --accent: #FFFFFF;
+  --accent-ink: #000000;
+  --tt-bg: #FFFFFF;
+  --tt-fg: #000000;
+  --tabs-bar-bg: transparent;
+  --tabs-pill-bg: #FFFFFF;
+}
+
+/* 排印：放开字距，标题不加重 */
+html[data-skin="mono"] body::before { display: none; }
+html[data-skin="mono"] .brand-name { letter-spacing: .16em; font-weight: 500; }
+html[data-skin="mono"] .hero h1 { letter-spacing: .06em; font-weight: 500; }
+html[data-skin="mono"] .book-title { letter-spacing: .01em; font-weight: 400; }
+html[data-skin="mono"] .resume-title { letter-spacing: .02em; font-weight: 500; }
+html[data-skin="mono"] .modal-title { letter-spacing: .08em; font-weight: 500; font-size: 18px; }
+html[data-skin="mono"] .stat-num { letter-spacing: -.01em; font-weight: 400; }
+html[data-skin="mono"] .stat-k { letter-spacing: .16em; }
+
+/* 顶栏与弹窗：纯色 + 一条线，不用玻璃 */
+html[data-skin="mono"] .topbar {
+  background: var(--bg);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  border-bottom: 1px solid var(--ink);
+}
+html[data-skin="mono"] .modal,
+html[data-skin="mono"] .menu {
+  background: var(--surface);
+  border: 1px solid var(--ink);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+  box-shadow: none;
+}
+html[data-skin="mono"] .modal { border-radius: var(--r-lg); }
+html[data-skin="mono"] .menu { border-radius: var(--r-md); }
+html[data-skin="mono"] .layer-backdrop { background: rgb(0 0 0 / .45); -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-skin="mono"] .modal-foot { border-top: 1px solid var(--line); }
+
+/* 书封：白底、黑框、左侧一道黑书脊，去掉渐变与投影 */
+html[data-skin="mono"] .book .cover, html[data-skin="mono"] .resume .cover, html[data-skin="mono"] .detail .cover {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  border-radius: inherit;   /* 父级 t-tilt-card 是圆角裁切，直角黑框会在四个角漏出白缺口 */
+  box-shadow: none !important;
+}
+html[data-skin="mono"] .book .cover::before, html[data-skin="mono"] .resume .cover::before, html[data-skin="mono"] .detail .cover::before {
+  display: block; left: 0; top: 0; bottom: 0; width: 5px;
+  background: var(--ink);
+  opacity: 1;
+}
+html[data-skin="mono"] .book .cover::after, html[data-skin="mono"] .resume .cover::after, html[data-skin="mono"] .detail .cover::after { inset: 9px 9px 9px 15px; border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); border-radius: 0; }
+html[data-skin="mono"] .cover-ghost { color: var(--ink); opacity: .09; font-weight: 400; }
+html[data-skin="mono"] .cover-title { text-shadow: none; letter-spacing: .04em; font-weight: 500; }
+html[data-skin="mono"] .cover-author { opacity: .5; letter-spacing: .08em; }
+html[data-skin="mono"] .cover-tag {
+  background: transparent; border: 1px solid color-mix(in srgb, var(--ink) 28%, transparent); color: var(--ink-2);
+  -webkit-backdrop-filter: none; backdrop-filter: none; border-radius: 2px;
+}
+html[data-skin="mono"] .cover-tag--done { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+html[data-skin="mono"] .cover-tag--warn { background: transparent; color: var(--muted); border-color: color-mix(in srgb, var(--ink) 20%, transparent); }
+html[data-skin="mono"] .book-fav,
+html[data-skin="mono"] .book-more {
+  background: var(--bg); border: 1px solid var(--ink); color: var(--ink);
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="mono"] .book-fav:hover, html[data-skin="mono"] .book-more:hover { background: var(--ink); color: var(--bg); }
+  html[data-skin="mono"] .book:hover .cover { outline: 1px solid var(--ink); outline-offset: 3px; }
+  html[data-skin="mono"] .book:hover .book-cover { --lift: 0px; }
+}
+html[data-skin="mono"] .t-tilt-glare { display: none; }
+
+/* 首屏那三本装饰书同样去掉彩色渐变 */
+html[data-skin="mono"] .hero-books .hero-book {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--ink);
+  box-shadow: none;
+  border-radius: 2px 8px 8px 2px;
+}
+html[data-skin="mono"] .hero-book::after { border-color: var(--line); }
+
+/* 控件：线条化 */
+html[data-skin="mono"] .seal {
+  background: var(--ink); color: var(--bg); border-radius: var(--r-sm);
+  box-shadow: none !important;
+}
+html[data-skin="mono"] .btn--accent { box-shadow: none; }
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="mono"] .btn:hover { border-color: var(--ink); }
+}
+html[data-skin="mono"] .btn--ghost { border-color: transparent; }
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="mono"] .btn--ghost:hover { background: var(--surface-2); border-color: transparent; }
+}
+html[data-skin="mono"] .btn--danger { color: var(--ink); border-color: var(--ink); }
+html[data-skin="mono"] .resume { box-shadow: none; }
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="mono"] .resume:hover { transform: none; border-color: var(--ink); box-shadow: none; }
+  html[data-skin="mono"] .row:hover { background: transparent; box-shadow: none; outline: 1px solid var(--line); }
+  html[data-skin="mono"] .bmk:hover { background: transparent; box-shadow: none; outline: 1px solid var(--line); }
+}
+html[data-skin="mono"] .bmk-rib { background: var(--bg); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="mono"] .bmk-del:hover { color: var(--ink); background: var(--surface-2); }
+}
+html[data-skin="mono"] .bmk-book-cover { background: var(--bg); color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+html[data-skin="mono"] .fs { box-shadow: none; border-color: var(--ink); }
+html[data-skin="mono"] .field:focus { box-shadow: none; border-color: var(--ink); }
+
+/* 筛选胶囊：轨道透明加一条线，选中块是实心黑 */
+html[data-skin="mono"] .t-tabs { border: 1px solid var(--line); border-radius: var(--r-pill); }
+html[data-skin="mono"] .t-tabs-pill { background: var(--ink); border-radius: var(--r-pill); }
+html[data-skin="mono"] .t-tab[aria-selected="true"] { color: var(--bg); }
+html[data-skin="mono"] .t-tab .cnt { opacity: .55; }
+
+/* 阅读器：工具条与侧栏改纯色，去掉毛玻璃；强调色也回到墨色——「纯黑白」不该冒出朱砂滑块 */
+html[data-skin="mono"] .reader { --rd-bar-bg: var(--rd-bg); --rd-accent: var(--rd-fg); }
+html[data-skin="mono"] .rd-bar,
+html[data-skin="mono"] .rd-panel { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-skin="mono"] .rd-panel { box-shadow: none; }
+html[data-skin="mono"] .rd-bar--top { border-bottom: 1px solid var(--rd-line); }
+/* 阅读器的壳：一切圆角归零到 2px，没有阴影，只留线条 */
+html[data-skin="mono"] .rd-bar--bottom { border-top: 1px solid var(--ink); }
+html[data-skin="mono"] .rd-panel--left { border-right: 1px solid var(--ink); }
+html[data-skin="mono"] .rd-panel--right { border-left: 1px solid var(--ink); }
+html[data-skin="mono"] .rd-panel .set-group h4 { letter-spacing: .14em; font-weight: 400; }
+html[data-skin="mono"] .rd-panel .fchip,
+html[data-skin="mono"] .rd-panel .stepbtn,
+html[data-skin="mono"] .rd-panel .seg,
+html[data-skin="mono"] .rd-panel .seg button,
+html[data-skin="mono"] .bm li,
+html[data-skin="mono"] .bm button,
+html[data-skin="mono"] .srl button,
+html[data-skin="mono"] .sel-pop,
+html[data-skin="mono"] .rd-curtain-inner { border-radius: 2px; }
+html[data-skin="mono"] .rd-panel .seg button[aria-pressed="true"] { box-shadow: none; background: var(--rd-fg); color: var(--rd-bg); }
+html[data-skin="mono"] .rd-panel .stepbtn { border-color: var(--ink); }
+html[data-skin="mono"] .rd-panel .fchip[aria-pressed="true"] { border-color: var(--ink); }
+/* 色块从圆点改成方块：和整套的直角语言一致 */
+html[data-skin="mono"] .sw { border-radius: 2px; box-shadow: inset 0 0 0 2px var(--rd-panel-bg), 0 0 0 1px var(--rd-line); }
+.sw[data-custom="1"]::after { content: ''; position: absolute; right: -2px; bottom: -2px; width: 7px; height: 7px; border-radius: 50%; background: var(--rd-accent); box-shadow: 0 0 0 2px var(--rd-panel-bg); }
+html[data-skin="mono"] .sw i { border-radius: 0; inset: 5px; }
+html[data-skin="mono"] .sw i::after { display: none; }
+html[data-skin="mono"] .sw[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--rd-panel-bg), 0 0 0 2px var(--rd-fg); }
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="mono"] .sw:hover { transform: none; }
+}
+html[data-skin="mono"] .toc button { border-left-width: 1px; }
+html[data-skin="mono"] .toc li.is-current button { border-left-width: 3px; font-weight: 400; }
+html[data-skin="mono"] .sel-pop { background: var(--rd-fg); color: var(--rd-bg); box-shadow: none; }
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="mono"] .rd-edge:hover { background: transparent; box-shadow: inset 0 0 0 1px var(--rd-line); }
+}
+html[data-skin="mono"] .rd-next { border-radius: 2px; box-shadow: none; border: 1px solid var(--rd-line); }
+
+/* 分段控件：黑白两态 */
+html[data-skin="mono"] .segbar { border: 1px solid var(--line); background: transparent; border-radius: var(--r-md); }
+html[data-skin="mono"] .segbar button { border-radius: 2px; }
+html[data-skin="mono"] .segbar button[aria-pressed="true"],
+html[data-skin="mono"][data-mode="dark"] .segbar button[aria-pressed="true"] {
+  background: var(--ink); color: var(--bg); box-shadow: none;
+}
+

@@ -1,0 +1,27 @@
+/* ---------- 6. 阅读器：主题 ---------- */
+[data-theme="paper"]  { --rd-bg: oklch(0.975 0.008 85); --rd-fg: oklch(0.28 0.012 60); --rd-muted: oklch(0.6 0.015 70); --rd-line: oklch(0.9 0.012 85); --rd-panel-bg: oklch(0.955 0.01 85); --rd-btn-bg: oklch(0.92 0.012 85); --rd-accent: oklch(0.56 0.17 32); color-scheme: light; }
+[data-theme="sepia"]  { --rd-bg: oklch(0.93 0.035 80); --rd-fg: oklch(0.3 0.03 50); --rd-muted: oklch(0.58 0.04 60); --rd-line: oklch(0.85 0.04 80); --rd-panel-bg: oklch(0.9 0.035 80); --rd-btn-bg: oklch(0.86 0.04 80); --rd-accent: oklch(0.55 0.16 35); color-scheme: light; }
+[data-theme="jade"]   { --rd-bg: oklch(0.9 0.03 160); --rd-fg: oklch(0.32 0.03 160); --rd-muted: oklch(0.58 0.04 160); --rd-line: oklch(0.82 0.035 160); --rd-panel-bg: oklch(0.88 0.03 160); --rd-btn-bg: oklch(0.84 0.035 160); --rd-accent: oklch(0.5 0.12 160); color-scheme: light; }
+[data-theme="ink"]    { --rd-bg: oklch(0.28 0.015 250); --rd-fg: oklch(0.86 0.01 85); --rd-muted: oklch(0.64 0.012 85); --rd-line: oklch(0.38 0.015 250); --rd-panel-bg: oklch(0.24 0.015 250); --rd-btn-bg: oklch(0.33 0.015 250); --rd-accent: oklch(0.74 0.13 35); color-scheme: dark; }
+[data-theme="night"]  { --rd-bg: oklch(0.2 0.012 260); --rd-fg: oklch(0.8 0.01 85); --rd-muted: oklch(0.6 0.012 85); --rd-line: oklch(0.3 0.012 260); --rd-panel-bg: oklch(0.17 0.012 260); --rd-btn-bg: oklch(0.26 0.012 260); --rd-accent: oklch(0.72 0.13 35); color-scheme: dark; }
+[data-theme="black"]  { --rd-bg: oklch(0.13 0 0); --rd-fg: oklch(0.78 0 0); --rd-muted: oklch(0.56 0 0); --rd-line: oklch(0.24 0 0); --rd-panel-bg: oklch(0.11 0 0); --rd-btn-bg: oklch(0.2 0 0); --rd-accent: oklch(0.7 0.14 35); color-scheme: dark; }
+/* 补色：月白补冷调浅色（现有浅色全是暖调），松烟与沉香补有色相的深色（现有深色只有蓝灰与无彩）。对比度对齐现有主题区间。 */
+[data-theme="moonwhite"] { --rd-bg: oklch(0.962 0.006 250); --rd-fg: oklch(0.3 0.018 250); --rd-muted: oklch(0.6 0.018 250); --rd-line: oklch(0.9 0.008 250); --rd-panel-bg: oklch(0.945 0.007 250); --rd-btn-bg: oklch(0.91 0.009 250); --rd-accent: oklch(0.56 0.17 32); color-scheme: light; }
+[data-theme="songyan"]   { --rd-bg: oklch(0.245 0.022 155); --rd-fg: oklch(0.86 0.014 140); --rd-muted: oklch(0.63 0.018 140); --rd-line: oklch(0.35 0.022 155); --rd-panel-bg: oklch(0.21 0.022 155); --rd-btn-bg: oklch(0.295 0.022 155); --rd-accent: oklch(0.82 0.08 150); color-scheme: dark; }
+[data-theme="chenxiang"] { --rd-bg: oklch(0.25 0.016 55); --rd-fg: oklch(0.87 0.014 75); --rd-muted: oklch(0.64 0.018 68); --rd-line: oklch(0.355 0.016 55); --rd-panel-bg: oklch(0.215 0.016 55); --rd-btn-bg: oklch(0.3 0.016 55); --rd-accent: oklch(0.78 0.115 68); color-scheme: dark; }
+/* 皮肤专属纸色：只在对应皮肤下出现在「背景」里（JS 侧按 THEMES.skin 过滤）。
+   苹果取系统中性色（纯白 / systemGray6），黑白取纯白纯黑，去掉一切色相。 */
+[data-theme="apple-white"] { --rd-bg: #ffffff; --rd-fg: #1d1d1f; --rd-muted: #8e8e93; --rd-line: #e5e5ea; --rd-panel-bg: #f7f7f9; --rd-btn-bg: #ececf0; --rd-accent: #007aff; color-scheme: light; }
+[data-theme="apple-slate"] { --rd-bg: #1c1c1e; --rd-fg: #e8e8ed; --rd-muted: #8e8e93; --rd-line: #38383a; --rd-panel-bg: #2c2c2e; --rd-btn-bg: #3a3a3c; --rd-accent: #6f8fae; color-scheme: dark; }
+[data-theme="mono-white"]  { --rd-bg: #ffffff; --rd-fg: #111111; --rd-muted: #767676; --rd-line: #e2e2e2; --rd-panel-bg: #fafafa; --rd-btn-bg: #f0f0f0; --rd-accent: #111111; color-scheme: light; }
+[data-theme="mono-black"]  { --rd-bg: #000000; --rd-fg: #ededed; --rd-muted: #8a8a8a; --rd-line: #262626; --rd-panel-bg: #0c0c0c; --rd-btn-bg: #1a1a1a; --rd-accent: #ffffff; color-scheme: dark; }
+.reader, .rd-skin { --rd-accent-soft: color-mix(in oklch, var(--rd-accent) 14%, transparent); }
+.rd-skin {
+  background: var(--rd-panel-bg); color: var(--rd-fg);
+  --surface: var(--rd-panel-bg); --surface-2: var(--rd-btn-bg); --line: var(--rd-line);
+  --ink: var(--rd-fg); --ink-2: var(--rd-fg); --muted: var(--rd-muted); --accent: var(--rd-accent); --accent-soft: var(--rd-accent-soft);
+  --tabs-bar-bg: var(--rd-btn-bg); --tabs-pill-bg: var(--rd-panel-bg); --tabs-text-muted: var(--rd-muted); --tabs-text-active: var(--rd-fg);
+  font-family: var(--font-sans); letter-spacing: 0; line-height: 1.5; text-align: left; text-justify: auto;
+}
+.rd-panel, .rd-bar, .sel-pop, .rd-curtain-inner { text-align: left; text-justify: auto; }
+

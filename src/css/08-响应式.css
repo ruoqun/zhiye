@@ -1,0 +1,32 @@
+/* ---------- 响应式 ---------- */
+@media (max-width: 900px) {
+  .topbar { padding: 10px 16px; gap: 10px; }
+  .brand-sub, .src-chip .ro { display: none; }
+  .toolbar, .content, .statrow { padding-left: 16px; padding-right: 16px; }
+  .resume { grid-template-columns: auto minmax(0, 1fr); }
+  .resume-act { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; align-items: center; }
+  .resume-ghost { display: none; }
+  .row, .row-head { grid-template-columns: 44px minmax(0, 1fr) 110px 36px; }
+  .row-time, .row-size, .row-head :nth-child(4), .row-head :nth-child(5) { display: none; }
+}
+@media (max-width: 560px) {
+  .search { max-width: none; }
+  .brand-name { display: none; }
+  .stats { gap: 10px 4px; }
+  .stat-num { font-size: 22px; }
+  .grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 24px 16px; }
+  .cover-title { font-size: 15px; left: 20px; }
+  .detail { grid-template-columns: 1fr; }
+  .detail .cover { width: 120px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .t-modal, .t-dropdown, .t-tabs-pill, .t-tab, .t-toast, .t-tt, .t-stagger-line, .t-icon-swap .t-icon, .t-toggle-thumb, .t-like-icon, .t-like-particles i, .t-tilt-card, .t-success-check, .t-success-check svg path, .skel-pulse, .t-shimmer::before, .is-shaking, .book, .row, .resume, .app, .hero-book, .scan-line .ic, .idx-bar .ic, .idx-bar .idx-track i { transition: none !important; animation: none !important; }
+  .t-tilt-card { transform: none !important; }
+  .t-stagger-line, .book, .row, .resume, .app { opacity: 1 !important; transform: none !important; filter: none !important; }
+  .t-success-check { opacity: 1; }
+  .t-success-check svg path { stroke-dashoffset: 0 !important; }
+  .t-toggle.is-init .t-toggle-thumb { translate: var(--toggle-travel) 0; }
+  .t-toggle.is-init[data-on="false"] .t-toggle-thumb { translate: 0 0; }
+}
+

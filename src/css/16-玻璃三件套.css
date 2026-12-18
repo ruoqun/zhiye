@@ -1,0 +1,26 @@
+/* ---------- 玻璃三件套：滚动边缘渐隐 / 随滚动高光 / 可选折射 ----------
+   只在上下滚动模式生效：分页模式下正文不从栏下穿过，没有可分离、可折射的东西。
+   折射靠 backdrop-filter: url(#...)，目前只有 Chromium 渲染得出来，所以做成开关、默认关闭。 */
+.reader[data-mode="scroll"] .rd-viewport {
+  --rd-fade-t: 0px; --rd-fade-b: 0px;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 var(--rd-fade-t), #000 calc(100% - var(--rd-fade-b)), transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 var(--rd-fade-t), #000 calc(100% - var(--rd-fade-b)), transparent 100%);
+}
+/* 正文离开栏边时，栏底浮出一条极细的分离线：随滚动渐显，到顶/到底归零 */
+.rd-bar::after {
+  content: ''; position: absolute; left: 0; right: 0; height: 1px; pointer-events: none;
+  background: var(--rd-fg); opacity: var(--rd-spec, 0);
+}
+.rd-bar--top::after { top: calc(100% - 1px); }
+.rd-bar--bottom::after { bottom: calc(100% - 1px); }
+/* 开折射时把底色放透、模糊收到 2px：80% 的底色会把弯折整个盖住，糊到 10px 也只是磨砂塑料。
+   真玻璃的中心是清楚的，弯的只有边框那一圈。黑白皮肤不走这一套，它的语言是纯白纯黑加直角。 */
+html.glass-refract:not([data-skin="mono"]) .rd-bar {
+  background: color-mix(in oklch, var(--rd-bg) 64%, transparent);
+  -webkit-backdrop-filter: url(#lg-top) saturate(180%) blur(2px);
+  backdrop-filter: url(#lg-top) saturate(180%) blur(2px);
+}
+html.glass-refract:not([data-skin="mono"]) .rd-bar--bottom {
+  -webkit-backdrop-filter: url(#lg-bot) saturate(180%) blur(2px);
+  backdrop-filter: url(#lg-bot) saturate(180%) blur(2px);
+}

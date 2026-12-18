@@ -1,0 +1,72 @@
+/* ---------- 2. 设计令牌：宣纸 · 墨 · 朱砂 ----------
+   全部颜色只走这一层，别在组件里写死色值，否则两套皮肤会各缺一半。
+   命名分四组，改皮肤时按组覆盖即可（下文 9 / 10 段就是整组覆盖的例子）：
+     · 面  --bg 页面底 · --surface 卡片 · --surface-2 卡片内的次级面 · --surface-3 再深一级
+     · 字  --ink 正文 · --ink-2 次要 · --muted 注释级（三级足够，别加第四级）
+     · 线  --line 分割 · --hairline 更细的边（1px 描边）
+     · 强调 --accent 朱砂 · --accent-ink 压在强调色上的字 · --accent-soft 强调色的半透明铺底
+   色值用 oklch：同一色相下光靠 L 调明暗，深浅两套主题色相不飘。 */
+:root {
+  color-scheme: light;
+  --bg: oklch(0.955 0.012 85);
+  --surface: oklch(0.98 0.008 85);
+  --surface-2: oklch(0.93 0.014 85);
+  --ink: oklch(0.25 0.012 60);
+  --ink-2: oklch(0.45 0.015 60);
+  --muted: oklch(0.58 0.015 70);
+  --line: oklch(0.88 0.014 85);
+  --accent: oklch(0.56 0.17 32);
+  --accent-ink: oklch(0.97 0.01 85);
+  --accent-soft: color-mix(in oklch, var(--accent) 12%, transparent);
+  --shadow-1: 0 1px 2px rgb(40 30 10 / .06), 0 2px 8px rgb(40 30 10 / .05);
+  --shadow-2: 0 2px 4px rgb(40 30 10 / .06), 0 12px 32px rgb(40 30 10 / .12);
+  --shadow-3: 0 24px 60px rgb(40 30 10 / .22);
+  --font-sans: -apple-system, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
+  --font-serif: "Songti SC", "STSong", "SimSun", "NSimSun", "宋体", serif;
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 16px;
+  --r-pill: 999px;
+  --shimmer-base: var(--muted);
+  --shimmer-highlight: var(--ink);
+  --tt-bg: var(--ink);
+  --tt-fg: var(--bg);
+  --tabs-bar-bg: var(--surface-2);
+  --tabs-pill-bg: var(--surface);
+  --tabs-text-muted: var(--ink-2);
+  --tabs-text-active: var(--ink);
+  --c1: oklch(0.45 0.06 245);
+  --c2: oklch(0.46 0.07 155);
+  --c3: oklch(0.52 0.11 45);
+  --c4: oklch(0.42 0.09 320);
+  --c5: oklch(0.30 0.012 260);
+  --c6: oklch(0.58 0.07 75);
+  --c7: oklch(0.42 0.09 262);
+  --c8: oklch(0.50 0.13 18);
+}
+html[data-mode="dark"] {
+  color-scheme: dark;
+  --bg: oklch(0.21 0.012 70);
+  --surface: oklch(0.25 0.012 70);
+  --surface-2: oklch(0.30 0.012 70);
+  --ink: oklch(0.92 0.01 85);
+  --ink-2: oklch(0.78 0.012 80);
+  --muted: oklch(0.64 0.012 80);
+  --line: oklch(0.34 0.012 70);
+  --accent: oklch(0.70 0.15 32);
+  --accent-ink: oklch(0.2 0.03 32);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .3), 0 2px 8px rgb(0 0 0 / .25);
+  --shadow-2: 0 2px 4px rgb(0 0 0 / .3), 0 12px 32px rgb(0 0 0 / .45);
+  --shadow-3: 0 24px 60px rgb(0 0 0 / .6);
+  --tt-bg: oklch(0.95 0.01 85);
+  --tt-fg: oklch(0.22 0.012 70);
+  --c1: oklch(0.55 0.07 245);
+  --c2: oklch(0.56 0.08 155);
+  --c3: oklch(0.62 0.11 45);
+  --c4: oklch(0.54 0.09 320);
+  --c5: oklch(0.42 0.012 260);
+  --c6: oklch(0.68 0.08 75);
+  --c7: oklch(0.54 0.09 262);
+  --c8: oklch(0.60 0.13 18);
+}
+

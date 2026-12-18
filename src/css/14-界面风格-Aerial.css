@@ -1,0 +1,185 @@
+/* ---------- 9. 界面风格：Aerial（可选的第二套皮肤） ----------
+   参数取自 https://github.com/pengchujin/aerial-tv（仿 tvOS 的 Android TV 桌面）：
+   Palette / Motion 见 ui/theme/Theme.kt，玻璃边缘见 ui/components/LiquidGlass.kt。
+     · 颜色  Label #FFF · SecondaryLabel rgba(235,235,245,.6) · Hairline rgba(255,255,255,.1) · 系统蓝 #0A84FF
+     · 动效  EaseOut cubic-bezier(.23,1,.32,1) · 面板 Drawer cubic-bezier(.32,.72,0,1)
+     · 质感  毛玻璃 + 顶部 10% 白 sheen + 左上亮、右下暗的 1px 边
+   只换皮：不改任何结构与交互，阅读器正文的配色仍由「背景」单独控制。 */
+
+/* 分段控件（通用，两套皮肤共用） */
+.segbar { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--surface-2); flex: none; }
+.segbar button {
+  height: 30px; min-width: 54px; padding: 0 12px; border-radius: 7px; font-size: 13px; color: var(--ink-2); white-space: nowrap;
+  transition: background var(--duration-quick) var(--ease-out), color var(--duration-quick) var(--ease-out), box-shadow var(--duration-quick) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .segbar button:hover { color: var(--ink); }
+}
+.segbar button[aria-pressed="true"] {
+  background: var(--surface); color: var(--ink); font-weight: 500;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 .5px rgb(0 0 0 / .05);
+}
+html[data-mode="dark"] .segbar button[aria-pressed="true"] { background: oklch(0.36 0.012 70); box-shadow: 0 1px 2px rgb(0 0 0 / .4); }
+html[data-skin="aerial"][data-mode="dark"] .segbar button[aria-pressed="true"] { background: #48484A; box-shadow: 0 1px 2px rgb(0 0 0 / .4), 0 0 0 .5px rgb(255 255 255 / .06); }
+@media (max-width: 560px) {
+  .set-item--seg { flex-wrap: wrap; }
+  .set-item--seg .segbar { width: 100%; margin-top: 8px; }
+  .set-item--seg .segbar button { flex: 1; }
+}
+
+html[data-skin="aerial"] {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro SC", "PingFang SC", "Helvetica Neue", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", sans-serif;
+  --font-serif: var(--font-sans);            /* tvOS 全无衬线：书名、印章一并回到系统字体 */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 20px;
+  --ease-smooth-out: cubic-bezier(.23, 1, .32, 1);   /* Motion.EaseOut */
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --ease-bounce: cubic-bezier(.23, 1, .32, 1);       /* tvOS 不做回弹，只有强缓出 */
+  --modal-ease: cubic-bezier(.32, .72, 0, 1);        /* Motion.Drawer */
+  --panel-ease: cubic-bezier(.32, .72, 0, 1);
+  --dropdown-ease: cubic-bezier(.32, .72, 0, 1);
+  --page-slide-ease: cubic-bezier(.23, 1, .32, 1);
+  --modal-scale: .97;
+  --glass-blur: saturate(180%) blur(30px);
+}
+html[data-skin="aerial"][data-mode="light"] {
+  color-scheme: light;
+  --bg: #F2F2F7;
+  --surface: #FFFFFF;
+  --surface-2: #E8E8ED;
+  --ink: #1D1D1F;
+  --ink-2: rgba(60, 60, 67, .62);
+  --muted: rgba(60, 60, 67, .44);
+  --line: rgba(60, 60, 67, .14);
+  --accent: #007AFF;
+  --accent-ink: #FFFFFF;
+  --glass-sheen: rgba(255, 255, 255, .92);
+  --glass-rim: rgba(255, 255, 255, .7);
+  --shadow-1: 0 1px 1px rgb(0 0 0 / .04), 0 2px 8px rgb(0 0 0 / .05);
+  --shadow-2: 0 2px 6px rgb(0 0 0 / .06), 0 12px 32px rgb(0 0 0 / .1);
+  --shadow-3: 0 20px 60px rgb(0 0 0 / .16);
+  --tt-bg: #1D1D1F;
+  --tt-fg: #FFFFFF;
+  --tabs-bar-bg: #E8E8ED;
+  --tabs-pill-bg: #FFFFFF;
+  --c1: oklch(.55 .128 258); --c2: oklch(.55 .105 155); --c3: oklch(.6 .12 55); --c4: oklch(.53 .13 320);
+  --c5: oklch(.42 .015 265); --c6: oklch(.6 .085 85); --c7: oklch(.5 .1 275); --c8: oklch(.54 .14 20);
+}
+html[data-skin="aerial"][data-mode="dark"] {
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #1C1C1E;
+  --surface-2: #2C2C2E;
+  --ink: #FFFFFF;                            /* Palette.Label */
+  --ink-2: rgba(235, 235, 245, .62);         /* Palette.SecondaryLabel */
+  --muted: rgba(235, 235, 245, .44);
+  --line: rgba(255, 255, 255, .1);           /* Palette.Hairline */
+  --accent: #0A84FF;                         /* Palette.Blue */
+  --accent-ink: #FFFFFF;
+  --glass-sheen: rgba(255, 255, 255, .12);
+  --glass-rim: rgba(255, 255, 255, .06);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / .5), 0 4px 16px rgb(0 0 0 / .4);
+  --shadow-2: 0 2px 8px rgb(0 0 0 / .5), 0 16px 44px rgb(0 0 0 / .55);
+  --shadow-3: 0 24px 80px rgb(0 0 0 / .7);
+  --tt-bg: #F5F5F7;                          /* Palette.Focus */
+  --tt-fg: #1D1D1F;                          /* Palette.OnFocus */
+  --tabs-bar-bg: #2C2C2E;
+  --tabs-pill-bg: #48484A;
+  --c1: oklch(.62 .128 258); --c2: oklch(.62 .105 155); --c3: oklch(.68 .115 55); --c4: oklch(.6 .13 320);
+  --c5: oklch(.5 .015 265); --c6: oklch(.68 .085 85); --c7: oklch(.58 .1 275); --c8: oklch(.62 .14 20);
+}
+
+/* 字距：SF 的大字号是收紧的，纸感的宋体才是敞开的中式字距 */
+html[data-skin="aerial"] .brand-name { letter-spacing: -.01em; }
+html[data-skin="aerial"] .hero h1 { letter-spacing: -.022em; }
+html[data-skin="aerial"] .hero p { letter-spacing: -.004em; }
+html[data-skin="aerial"] .resume-title { letter-spacing: -.012em; }
+html[data-skin="aerial"] .cover-title { letter-spacing: -.006em; }
+html[data-skin="aerial"] .modal-title { letter-spacing: -.012em; font-size: 19px; }
+html[data-skin="aerial"] .stat-num { letter-spacing: -.022em; font-weight: 600; }
+html[data-skin="aerial"] .book-title { letter-spacing: -.004em; font-weight: 500; }
+html[data-skin="aerial"] .set-item-text b { letter-spacing: -.005em; }
+html[data-skin="aerial"] .btn { letter-spacing: -.006em; }
+
+/* 纯净底：苹果的界面不带纸纹 */
+html[data-skin="aerial"] body::before { display: none; }
+
+/* 玻璃：顶栏、弹窗、菜单、阅读器工具条与侧栏
+   —— 一层 30px 模糊提饱和，压一条顶部 sheen 和描边，模拟 LiquidGlass 的高光边 */
+html[data-skin="aerial"] .topbar {
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  border-bottom: 0;
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+html[data-skin="aerial"] .modal,
+html[data-skin="aerial"] .menu {
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  box-shadow: inset 0 1px 0 var(--glass-sheen), inset 0 0 0 .5px var(--glass-rim), var(--shadow-3);
+}
+html[data-skin="aerial"] .modal { border-radius: 28px; }
+html[data-skin="aerial"] .menu { border-radius: 16px; box-shadow: inset 0 1px 0 var(--glass-sheen), inset 0 0 0 .5px var(--glass-rim), var(--shadow-2); }
+html[data-skin="aerial"] .layer-backdrop { background: rgb(0 0 0 / .32); -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%); }
+html[data-skin="aerial"][data-mode="dark"] .layer-backdrop { background: rgb(0 0 0 / .58); }
+
+/* 阅读器的壳：工具栏与侧栏同样玻璃化，纸色会从下面透上来（正好是 Apple Books 的观感）。
+   纸张本身（--rd-bg/--rd-fg/正文字体）不在这里动，那是「背景」与「字体」的职责。 */
+html[data-skin="aerial"] .reader { --rd-bar-bg: color-mix(in srgb, var(--rd-bg) 64%, transparent); }
+html[data-skin="aerial"] .rd-bar { -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+html[data-skin="aerial"] .rd-bar--top { border-bottom-color: color-mix(in srgb, var(--rd-line) 60%, transparent); }
+html[data-skin="aerial"] .rd-bar--bottom { border-top-color: color-mix(in srgb, var(--rd-line) 60%, transparent); padding-bottom: 12px; }
+html[data-skin="aerial"] .rd-panel {
+  background: color-mix(in srgb, var(--rd-panel-bg) 84%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .06), var(--shadow-3);
+}
+html[data-skin="aerial"] .rd-panel--left { border-right-color: var(--rd-line); border-right-width: .5px; }
+html[data-skin="aerial"] .rd-panel--right { border-left-color: var(--rd-line); border-left-width: .5px; }
+/* 面板里的控件：iOS 的做法是小圆角矩形 + 分组标题用极小字号，而不是分节线 */
+html[data-skin="aerial"] .rd-panel .set-group { border-bottom-color: color-mix(in srgb, var(--rd-line) 55%, transparent); }
+html[data-skin="aerial"] .rd-panel .set-group h4 { letter-spacing: .02em; font-size: 12px; font-weight: 600; }
+html[data-skin="aerial"] .rd-panel .fchip { border-radius: var(--r-pill); padding: 0 14px; }
+html[data-skin="aerial"] .rd-panel .stepbtn { border-radius: 50%; }
+html[data-skin="aerial"] .rd-panel .seg { border-radius: 9px; padding: 2px; }
+html[data-skin="aerial"] .rd-panel .seg button { border-radius: 7px; }
+html[data-skin="aerial"] .rd-panel .seg button[aria-pressed="true"] { box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 0 0 .5px rgb(0 0 0 / .04); }
+html[data-skin="aerial"] .toc li.is-current button { border-left-width: 3px; }
+html[data-skin="aerial"] .bm li, html[data-skin="aerial"] .bm button, html[data-skin="aerial"] .srl button { border-radius: 12px; }
+/* 划词条：Apple 的编辑菜单是一块白色毛玻璃，不是反色块 */
+html[data-skin="aerial"] .sel-pop {
+  background: color-mix(in srgb, var(--rd-panel-bg) 86%, transparent);
+  color: var(--rd-fg);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .1), inset 0 0 0 .5px rgb(0 0 0 / .06), var(--shadow-3);
+}
+html[data-skin="aerial"] .rd-curtain-inner { border-radius: 22px; }
+
+/* 卡面：焦点浮起（tvOS 的聚焦是整块抬起，不是描边） */
+html[data-skin="aerial"] .book-cover { transition: transform var(--duration-medium) var(--ease-smooth-out); }
+@media (hover: hover) and (pointer: fine) {
+  html[data-skin="aerial"] .book:hover .book-cover { transform: scale(1.035); z-index: 2; }
+  html[data-skin="aerial"] .book:hover .cover { box-shadow: inset 1px 0 0 rgb(255 255 255 / .22), -12px 18px 32px -14px rgb(0 0 0 / .6), 0 1px 2px rgb(0 0 0 / .3); }
+  html[data-skin="aerial"] .resume:hover { transform: translateY(-3px); }
+  html[data-skin="aerial"] .row:hover { background: var(--surface-2); box-shadow: none; }
+}
+
+/* 控件：印章做成 App 图标的渐变方块，危险色用系统红 */
+html[data-skin="aerial"] .seal {
+  border-radius: 9px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 84%, white), var(--accent));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .34), 0 2px 6px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+html[data-skin="aerial"] .btn--accent { box-shadow: 0 6px 17px -6px color-mix(in srgb, var(--accent) 55%, transparent); }
+html[data-skin="aerial"] .btn--danger,
+html[data-skin="aerial"] .menu-item--danger { color: #FF3B30; }
+html[data-skin="aerial"] .menu-item--danger .ic { color: #FF3B30; }
+html[data-skin="aerial"] .src-chip { background: var(--surface); border-color: var(--line); }
+html[data-skin="aerial"] .kbd { background: var(--surface-2); box-shadow: 0 1px 0 var(--line); }
+html[data-skin="aerial"] .fs { border-radius: var(--r-lg); }
+
+@media (max-width: 700px) {
+  html[data-skin="aerial"] .modal { border-radius: 22px; }
+}
+
