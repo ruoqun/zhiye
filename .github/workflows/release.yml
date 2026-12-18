@@ -1,0 +1,49 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build
+        run: |
+          npm run build
+          npm run build:min
+          npm run check
+
+      - name: Pack
+        run: |
+          VER="${GITHUB_REF_NAME}"
+          mkdir -p out
+          cp 纸页-本地阅读器.html "out/纸页-本地阅读器-${VER}.html"
+          cp dist/纸页-本地阅读器.min.html "out/纸页-本地阅读器-${VER}.min.html"
+          cp 纸页-更新日志.md out/
+          cp README.md LICENSE out/
+          cd out && zip -9 "../zhiye-${VER}.zip" ./*
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            zhiye-*.zip
+            纸页-本地阅读器.html
+            dist/纸页-本地阅读器.min.html
+          body: |
+            纸页 ${{ github.ref_name }}
+
+            下载 `纸页-本地阅读器.html` 双击用 Chrome / Edge 打开即可；`.min.html` 是压缩版（体积小约 31%，行为一致）。
+            完整改动见 `纸页-更新日志.md`，源码即本仓库该 tag（AGPL-3.0）。

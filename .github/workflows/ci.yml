@@ -1,0 +1,48 @@
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # 构建 + 校验：语法门禁、package.json 与 APP_VER 一致、产物与 src/ 同步
+      - name: Build
+        run: npm run build
+
+      - name: Check dist is in sync with src
+        run: |
+          npm run check
+          git diff --exit-code -- '纸页-本地阅读器.html'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install playwright
+        run: |
+          python -m pip install --upgrade pip playwright
+          playwright install --with-deps chromium
+
+      # 十条端到端回归（约 3 分钟）
+      - name: Run regression
+        run: npm test
+
+      - name: Upload build artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zhiye-html
+          path: 纸页-本地阅读器.html
