@@ -2797,7 +2797,7 @@ html.glass-refract:not([data-skin="mono"]) .rd-bar--bottom {
   <footer class="site-foot" id="site-foot">
     <span class="sf-lead">单文件本地阅读器 · 支持 EPUB / TXT · 运行时不联网</span>
     <span class="sf-lead-sm">单文件 · 离线</span>
-    <span class="sf-ver" data-ver>v2.31.0</span>
+    <span class="sf-ver" data-ver>v2.32.0</span>
   </footer>
 </div>
 
@@ -3516,7 +3516,7 @@ const IDENT_SHOW = { seal: '印章字', text: '名称与副标题', stats: '头�
 /* ---------- 版本：只有内置常量这一个来源 ---------- */
 const REPO = 'ruoqun/zhiye';                     // 纸页自己的仓库（fork 自纸湖，但这里是它的家）
 const REPO_URL = 'https://github.com/' + REPO;
-const APP_VER = '2.31.0';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
+const APP_VER = '2.32.0';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
 const verText = () => 'v' + APP_VER;
 /* 界面上的 [data-ver] 全是纯文本（页脚一个 span、设置里一个按钮），不指向任何外部地址。
    以前这里会把版本号链到上游仓库的 releases —— 纸页是本地 fork，点下去却在别人的项目里，
@@ -4193,6 +4193,7 @@ const Stats = {
 };
 /* 更新日志：设置里点版本号弹这一段。发新版时在最前面加一条就行 */
 const CHANGELOG = [
+  ['2.32.0', '图片书（漫画）能看了', '整本都是整页图的 epub 以前并成一章、最后当场崩，现在每页一章、按页翻，目录也能跳；spine 只写一节的文字书按目录补齐'],
   ['2.31.0', '能看懂这本书是怎么解析的', '详情页多了「解析诊断」：条目数、补扫结果、spine 长度、丢了几节，一屏说清；顺带修掉大小写在数据后面的包（流式写入）读出来是空的'],
   ['2.30.5', '目录齐、正文却只有开头', '压缩包自带的条目清单残缺时，正文只认得开头几节、字数也少一大截；现在不拿清单上的条目数当边界，中间坏一条也只丢那一条'],
   ['2.30.4', '导入的书移出前也问一句', '导入的 txt 或 epub 移出书架会把进度、书签、标签一起删，也没有「放回」；现在先说清再动。目录来源那条只记一笔、设置里能放回，不拦'],
@@ -5331,7 +5332,8 @@ const Epub = {
       if (!/\.x?html?$/i.test(it.path)) continue;
       seq.push(it.path);
     }
-    if (!seq.length) throw new Error('这本书里没有可读的正文');
+    /* 空 spine 先不判死：有的书 spine 一项都没有，目录却是全的，
+       下面按目录补齐之后再判（见 tocTree 之后那段） */
 
     const toc = new Map(); const tocList = new Map();
     const addToc = (p, t) => {
@@ -5423,6 +5425,28 @@ const Epub = {
         walkNcx(d.getElementsByTagName('navMap')[0] || d.documentElement, 0);
       }
     }
+
+    /* spine 残缺的书：有的转换工具只往 spine 里塞一节，其余几百节全靠目录指过去。
+       只按 spine 读就成了「目录齐、正文只有开头」—— 目录里列得出来、点进去也读不到。
+       所以把目录指到、manifest 里确实存在的正文文件，按目录顺序补在 spine 后面。
+       只在漏掉的比 spine 里有的还多时才补（1 项 spine 配 300 项目录），
+       普通的「漏个封面 / 版权页」不在此列 */
+    let spineFilled = 0;
+    {
+      const byPath = new Map();
+      for (const it of items.values()) if (it.path) byPath.set(it.path.toLowerCase(), it.path);
+      const seen = new Set(seq.map((p) => p.toLowerCase()));
+      const extra = [];
+      for (const n of tocTree) {
+        const p = n && n.path;
+        if (!p) continue;
+        const k = p.toLowerCase();
+        if (seen.has(k) || !byPath.has(k)) continue;
+        seen.add(k); extra.push(byPath.get(k));
+      }
+      if (extra.length >= Math.max(2, seq.length)) { seq.push(...extra); spineFilled = extra.length; }
+    }
+    if (!seq.length) throw new Error('这本书里没有可读的正文');
 
     const ex = { box, notes: new Map(), css: [], seenCss: new Set(), map: new Map(), cssText: null };
     for (const id of items.keys()) {
@@ -5546,16 +5570,24 @@ const Epub = {
       const used = chunks.some((c) => c.blocks.some((b) => b.html && b.html.includes(coverImg)));
       if (!used) chunks[0].blocks = [{ tag: 'div', k: 'fig', cls: 'rd-bFig', html: '<img data-src="' + coverImg.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '" alt="封面">', text: '', cover: true }].concat(chunks[0].blocks);
     }
-    /* 纯图章（整节只有插图，没有可读文字）不单独占一章：并到下一章开头，最后一章才并回上一章。
-       否则它是个 start===end 的零宽章 —— 目录里点进去一片空白，翻页时也容易被当成空块跳过。 */
-    if (chunks.length > 1) {
+    /* 纯图章（整节只有插图，没有可读文字）通常不单独占一章：并到下一章开头，最后一章才并回上一章。
+       否则它是个 start===end 的零宽章 —— 目录里点进去一片空白，翻页时也容易被当成空块跳过。
+       但图片书（漫画）正好相反：每一页就是一张整页图，并完只剩一章，目录几百项全指向同一节，
+       翻页也没了分页。所以先判是不是图片书：章数 ≥ 5 且一半以上的章「只有图、没有可读文字」。 */
+    const figOnly = chunks.filter((c) => c.blocks.length && c.blocks.some((b) => b.k === 'fig')
+      && !c.blocks.some((b) => b.text && b.text.trim())).length;
+    const imageBook = chunks.length >= 5 && figOnly >= chunks.length * 0.5;
+    if (chunks.length > 1 && !imageBook) {
       for (let i = chunks.length - 1; i >= 0; i--) {
         const ch = chunks[i];
+        if (!ch) continue;
         if (!ch.blocks.length) { chunks.splice(i, 1); continue; }
         if (!ch.blocks.some((b) => b.k === 'fig')) continue;
         if (ch.blocks.some((b) => b.text && b.text.trim())) continue;
         if (i + 1 < chunks.length) { chunks[i + 1].blocks = ch.blocks.concat(chunks[i + 1].blocks); chunks.splice(i, 1); }
-        else { chunks[i - 1].blocks = chunks[i - 1].blocks.concat(ch.blocks); chunks.splice(i, 1); }
+        /* i === 0 且只剩这一章：唯一的章是纯图，删了书就空了 —— 留着。
+           以前这里直接写 chunks[i-1].blocks，整本书都是图时会取到 chunks[-1] 当场崩掉 */
+        else if (i > 0) { chunks[i - 1].blocks = chunks[i - 1].blocks.concat(ch.blocks); chunks.splice(i, 1); }
       }
     }
     if (!chunks.length) throw new Error('这本书里没有可读的正文'
@@ -5617,7 +5649,8 @@ const Epub = {
       gaps: box.diag.gaps, zip64: box.diag.zip64, fromLocal: box.diag.localScan,
       zeroSize: box.diag.zeroSize, empty: box.diag.empty, fixed: box.diag.fixed, dd: box.diag.dd,
       local: box.localScan || null, cdOff: box.diag.cdOff,
-      spine: seq.length, lost: lost.length, samples: lost.slice(0, 5), spineHead: seq.slice(0, 5),
+      spine: seq.length - spineFilled, spineFilled, imageBook, figPages: figOnly,
+      lost: lost.length, samples: lost.slice(0, 5), spineHead: seq.slice(0, 5),
     };
     return { title, author, text, chapters, epub: ex, toc: tree, info, landmarks };
   },
@@ -8193,7 +8226,7 @@ function diagText(b, c) {
   L.push(`条目  ${d.entries} 条（清单声明 ${d.n} · 实际走 ${d.walked} · 跳过坏记录 ${d.gaps}${d.zip64 ? ' · Zip64' : ''}）`);
   L.push(`零长度  ${d.zeroSize || 0} 条（大小写在数据后面）`);
   L.push(`补扫  本地头 ${d.local ? d.local.heads : 0} 个 · 新增 ${d.fromLocal || 0} · 改正 ${d.fixed || 0} · 流式 ${d.dd || 0}`);
-  L.push(`spine  ${d.spine} 项 · 章节 ${chs.length} 节 · 丢节 ${d.lost}`);
+  L.push(`spine  ${d.spine} 项${d.spineFilled ? `（按目录补了 ${d.spineFilled} 项）` : ''} · 章节 ${chs.length} 节 · 丢节 ${d.lost}`);
   if (d.samples && d.samples.length) L.push(`丢的节  ${d.samples.map((x) => `${x.path}（${x.why}）`).join('；')}`);
   if (d.spineHead && d.spineHead.length) L.push(`spine 前几项  ${d.spineHead.join('  ')}`);
   L.push(`正文  ${((c.text) || '').length} 字 · 目录 ${((c.toc) || []).length} 项`);
@@ -9383,6 +9416,10 @@ const Reader = {
       const dg = dd && dd.epub && dd.epub.diag;
       if (dg && dg.lost) {
         Toast.show(`「${dispTitle(book.title)}」有 ${dg.lost} 节正文读不出来（压缩包结构问题），目录里仍会列出`, { icon: 'info', dur: 5600 });
+      } else if (dg && dg.spineFilled) {
+        /* spine 只列了一节、正文全靠目录指过来的书：补上了就说一声，
+           免得以后又怀疑「怎么少了半本」 */
+        Toast.show(`这本书的正文清单只列了 ${dg.spine} 节，已按目录补上 ${dg.spineFilled} 节`, { icon: 'info', dur: 4800 });
       }
     }
     /* 闲着也是闲着：把正文悄悄递给检索 Worker，等真的按 Ctrl+F 时它已经准备好了。
@@ -9435,6 +9472,9 @@ const Reader = {
     const R = this;
     const ch = data.chapters[ci]; const body = data.text.slice(ch.start, ch.end);
     const us = unit ? unit.s : 0, ue = unit ? unit.e : body.length;
+    /* 整章一个字都没有（漫画的一页就是这样，正文全在图上）：ue === us，
+       下面「块起点已超出本章」那条会把第一块就 break 掉，整页图一个字也上不了屏 */
+    const noText = ue <= us;
     const firstUnit = us <= 0, lastUnit = ue >= body.length;
     const sec = document.createElement('section');
     sec.className = 'rd-seg'; sec.dataset.ci = String(ci);
@@ -9464,7 +9504,7 @@ const Reader = {
            退化成整章上屏也比整块丢掉强 */
         if (b.off == null) { if (us > 0) continue; }   /* 没记偏移的块只挂在第一个单元，否则每个单元都渲染一遍 */
         else if (b.off < us) continue;
-        else if (b.off >= ue) break;
+        else if (!noText && b.off >= ue) break;
         const tag = EPUB_RENDER_TAG.has(b.tag) ? b.tag : 'p';
         const el = document.createElement(tag);
         el.className = ['rd-b', b.cls || '', b.k === 'h' ? 'rd-bH' : '', b.k === 'fig' ? 'rd-bFig' : '', b.k === 'hr' ? 'rd-bHr' : '', b.k === 'tbl' ? 'rd-bTable' : ''].filter(Boolean).join(' ');

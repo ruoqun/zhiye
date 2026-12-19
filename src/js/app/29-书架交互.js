@@ -365,7 +365,7 @@ function diagText(b, c) {
   L.push(`条目  ${d.entries} 条（清单声明 ${d.n} · 实际走 ${d.walked} · 跳过坏记录 ${d.gaps}${d.zip64 ? ' · Zip64' : ''}）`);
   L.push(`零长度  ${d.zeroSize || 0} 条（大小写在数据后面）`);
   L.push(`补扫  本地头 ${d.local ? d.local.heads : 0} 个 · 新增 ${d.fromLocal || 0} · 改正 ${d.fixed || 0} · 流式 ${d.dd || 0}`);
-  L.push(`spine  ${d.spine} 项 · 章节 ${chs.length} 节 · 丢节 ${d.lost}`);
+  L.push(`spine  ${d.spine} 项${d.spineFilled ? `（按目录补了 ${d.spineFilled} 项）` : ''} · 章节 ${chs.length} 节 · 丢节 ${d.lost}`);
   if (d.samples && d.samples.length) L.push(`丢的节  ${d.samples.map((x) => `${x.path}（${x.why}）`).join('；')}`);
   if (d.spineHead && d.spineHead.length) L.push(`spine 前几项  ${d.spineHead.join('  ')}`);
   L.push(`正文  ${((c.text) || '').length} 字 · 目录 ${((c.toc) || []).length} 项`);

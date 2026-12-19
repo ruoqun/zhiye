@@ -781,7 +781,8 @@ const Epub = {
       if (!/\.x?html?$/i.test(it.path)) continue;
       seq.push(it.path);
     }
-    if (!seq.length) throw new Error('这本书里没有可读的正文');
+    /* 空 spine 先不判死：有的书 spine 一项都没有，目录却是全的，
+       下面按目录补齐之后再判（见 tocTree 之后那段） */
 
     const toc = new Map(); const tocList = new Map();
     const addToc = (p, t) => {
@@ -873,6 +874,28 @@ const Epub = {
         walkNcx(d.getElementsByTagName('navMap')[0] || d.documentElement, 0);
       }
     }
+
+    /* spine 残缺的书：有的转换工具只往 spine 里塞一节，其余几百节全靠目录指过去。
+       只按 spine 读就成了「目录齐、正文只有开头」—— 目录里列得出来、点进去也读不到。
+       所以把目录指到、manifest 里确实存在的正文文件，按目录顺序补在 spine 后面。
+       只在漏掉的比 spine 里有的还多时才补（1 项 spine 配 300 项目录），
+       普通的「漏个封面 / 版权页」不在此列 */
+    let spineFilled = 0;
+    {
+      const byPath = new Map();
+      for (const it of items.values()) if (it.path) byPath.set(it.path.toLowerCase(), it.path);
+      const seen = new Set(seq.map((p) => p.toLowerCase()));
+      const extra = [];
+      for (const n of tocTree) {
+        const p = n && n.path;
+        if (!p) continue;
+        const k = p.toLowerCase();
+        if (seen.has(k) || !byPath.has(k)) continue;
+        seen.add(k); extra.push(byPath.get(k));
+      }
+      if (extra.length >= Math.max(2, seq.length)) { seq.push(...extra); spineFilled = extra.length; }
+    }
+    if (!seq.length) throw new Error('这本书里没有可读的正文');
 
     const ex = { box, notes: new Map(), css: [], seenCss: new Set(), map: new Map(), cssText: null };
     for (const id of items.keys()) {
@@ -996,16 +1019,24 @@ const Epub = {
       const used = chunks.some((c) => c.blocks.some((b) => b.html && b.html.includes(coverImg)));
       if (!used) chunks[0].blocks = [{ tag: 'div', k: 'fig', cls: 'rd-bFig', html: '<img data-src="' + coverImg.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '" alt="封面">', text: '', cover: true }].concat(chunks[0].blocks);
     }
-    /* 纯图章（整节只有插图，没有可读文字）不单独占一章：并到下一章开头，最后一章才并回上一章。
-       否则它是个 start===end 的零宽章 —— 目录里点进去一片空白，翻页时也容易被当成空块跳过。 */
-    if (chunks.length > 1) {
+    /* 纯图章（整节只有插图，没有可读文字）通常不单独占一章：并到下一章开头，最后一章才并回上一章。
+       否则它是个 start===end 的零宽章 —— 目录里点进去一片空白，翻页时也容易被当成空块跳过。
+       但图片书（漫画）正好相反：每一页就是一张整页图，并完只剩一章，目录几百项全指向同一节，
+       翻页也没了分页。所以先判是不是图片书：章数 ≥ 5 且一半以上的章「只有图、没有可读文字」。 */
+    const figOnly = chunks.filter((c) => c.blocks.length && c.blocks.some((b) => b.k === 'fig')
+      && !c.blocks.some((b) => b.text && b.text.trim())).length;
+    const imageBook = chunks.length >= 5 && figOnly >= chunks.length * 0.5;
+    if (chunks.length > 1 && !imageBook) {
       for (let i = chunks.length - 1; i >= 0; i--) {
         const ch = chunks[i];
+        if (!ch) continue;
         if (!ch.blocks.length) { chunks.splice(i, 1); continue; }
         if (!ch.blocks.some((b) => b.k === 'fig')) continue;
         if (ch.blocks.some((b) => b.text && b.text.trim())) continue;
         if (i + 1 < chunks.length) { chunks[i + 1].blocks = ch.blocks.concat(chunks[i + 1].blocks); chunks.splice(i, 1); }
-        else { chunks[i - 1].blocks = chunks[i - 1].blocks.concat(ch.blocks); chunks.splice(i, 1); }
+        /* i === 0 且只剩这一章：唯一的章是纯图，删了书就空了 —— 留着。
+           以前这里直接写 chunks[i-1].blocks，整本书都是图时会取到 chunks[-1] 当场崩掉 */
+        else if (i > 0) { chunks[i - 1].blocks = chunks[i - 1].blocks.concat(ch.blocks); chunks.splice(i, 1); }
       }
     }
     if (!chunks.length) throw new Error('这本书里没有可读的正文'
@@ -1067,7 +1098,8 @@ const Epub = {
       gaps: box.diag.gaps, zip64: box.diag.zip64, fromLocal: box.diag.localScan,
       zeroSize: box.diag.zeroSize, empty: box.diag.empty, fixed: box.diag.fixed, dd: box.diag.dd,
       local: box.localScan || null, cdOff: box.diag.cdOff,
-      spine: seq.length, lost: lost.length, samples: lost.slice(0, 5), spineHead: seq.slice(0, 5),
+      spine: seq.length - spineFilled, spineFilled, imageBook, figPages: figOnly,
+      lost: lost.length, samples: lost.slice(0, 5), spineHead: seq.slice(0, 5),
     };
     return { title, author, text, chapters, epub: ex, toc: tree, info, landmarks };
   },

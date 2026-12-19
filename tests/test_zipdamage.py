@@ -29,8 +29,11 @@ from playwright.sync_api import sync_playwright
 CH = 30
 
 
-def build(path):
-    """30 章的小 EPUB：nav 指全 30 章，spine 按顺序排。"""
+def build(path, spine_n=CH):
+    """30 章的小 EPUB：nav 指全 30 章，spine 按顺序排。
+
+    spine_n 用来造「spine 只写了一节」的畸形书：目录全、spine 残。
+    """
     with zipfile.ZipFile(path, 'w') as z:
         z.writestr(zipfile.ZipInfo('mimetype'), 'application/epub+zip', compress_type=zipfile.ZIP_STORED)
         z.writestr('META-INF/container.xml',
@@ -41,7 +44,8 @@ def build(path):
         items, spine = ['<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'], []
         for i in range(1, CH + 1):
             items.append(f'<item id="c{i}" href="c{i}.xhtml" media-type="application/xhtml+xml"/>')
-            spine.append(f'<itemref idref="c{i}"/>')
+            if i <= spine_n:
+                spine.append(f'<itemref idref="c{i}"/>')
         z.writestr('OEBPS/content.opf',
                    '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" '
                    'unique-identifier="bid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
@@ -179,13 +183,15 @@ def main():
             g.write(f.read())
     damage(cut, cut_entries=2)        # 70000 → 4464 那种截断，这里缩到 2
     damage(broken, break_at=5)        # 中央目录第 6 条记录签名被打坏
+    spine1 = os.path.join(tmp, 'spine1.epub')
+    build(spine1, spine_n=1)          # spine 只写了一节，目录却是全的
     build_streaming(stream)           # 大小写在数据后面，中央目录里也写成 0
     build_streaming(scut, cut=2)      # 同上，再加条目数截断
 
     with server() as u, sync_playwright() as pw, browser(pw) as b, page(b) as pg:
         open_shelf(pg, u, wait=900)
-        load_books(pg, good, cut, broken, stream, scut, wait=5000)
-        c.eq('五个包都上了书架', pg.evaluate("()=>window.Zhijian.S.books.size"), 5)
+        load_books(pg, good, cut, broken, stream, scut, spine1, wait=6000)
+        c.eq('六个包都上了书架', pg.evaluate("()=>window.Zhijian.S.books.size"), 6)
         res = pg.evaluate(JS)
         by = {x['name']: x for x in res['books']}
 
@@ -218,6 +224,13 @@ def main():
         sc = by.get('scut.epub', {})
         c.eq('流式写入 + 条目数截断也能解析出全部章节', sc.get('ch'), CH)
         c.eq('这两样同时来也没丢节', (sc.get('diag') or {}).get('lost'), 0)
+
+        # spine 只写了一节：目录 30 项、spine 1 项，按 spine 读就只有第一节
+        sp = by.get('spine1.epub', {})
+        c.eq('spine 残的书按目录补齐了章节', sp.get('ch'), CH)
+        c.eq('诊断里记得 spine 原本只有 1 项', (sp.get('diag') or {}).get('spine'), 1)
+        c.eq('诊断里记得从目录补了几节', (sp.get('diag') or {}).get('spineFilled'), CH - 1)
+        c.eq('补齐之后没有丢节', (sp.get('diag') or {}).get('lost'), 0)
 
         # 诊断面板：书能打开、正文不对时，用户靠这一屏把结构数据发回来
         c.eq('书卡上点开菜单', pg.evaluate("""() => {

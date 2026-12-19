@@ -105,6 +105,10 @@ const Reader = {
       const dg = dd && dd.epub && dd.epub.diag;
       if (dg && dg.lost) {
         Toast.show(`「${dispTitle(book.title)}」有 ${dg.lost} 节正文读不出来（压缩包结构问题），目录里仍会列出`, { icon: 'info', dur: 5600 });
+      } else if (dg && dg.spineFilled) {
+        /* spine 只列了一节、正文全靠目录指过来的书：补上了就说一声，
+           免得以后又怀疑「怎么少了半本」 */
+        Toast.show(`这本书的正文清单只列了 ${dg.spine} 节，已按目录补上 ${dg.spineFilled} 节`, { icon: 'info', dur: 4800 });
       }
     }
     /* 闲着也是闲着：把正文悄悄递给检索 Worker，等真的按 Ctrl+F 时它已经准备好了。
@@ -157,6 +161,9 @@ const Reader = {
     const R = this;
     const ch = data.chapters[ci]; const body = data.text.slice(ch.start, ch.end);
     const us = unit ? unit.s : 0, ue = unit ? unit.e : body.length;
+    /* 整章一个字都没有（漫画的一页就是这样，正文全在图上）：ue === us，
+       下面「块起点已超出本章」那条会把第一块就 break 掉，整页图一个字也上不了屏 */
+    const noText = ue <= us;
     const firstUnit = us <= 0, lastUnit = ue >= body.length;
     const sec = document.createElement('section');
     sec.className = 'rd-seg'; sec.dataset.ci = String(ci);
@@ -186,7 +193,7 @@ const Reader = {
            退化成整章上屏也比整块丢掉强 */
         if (b.off == null) { if (us > 0) continue; }   /* 没记偏移的块只挂在第一个单元，否则每个单元都渲染一遍 */
         else if (b.off < us) continue;
-        else if (b.off >= ue) break;
+        else if (!noText && b.off >= ue) break;
         const tag = EPUB_RENDER_TAG.has(b.tag) ? b.tag : 'p';
         const el = document.createElement(tag);
         el.className = ['rd-b', b.cls || '', b.k === 'h' ? 'rd-bH' : '', b.k === 'fig' ? 'rd-bFig' : '', b.k === 'hr' ? 'rd-bHr' : '', b.k === 'tbl' ? 'rd-bTable' : ''].filter(Boolean).join(' ');
