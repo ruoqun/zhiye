@@ -2794,7 +2794,7 @@ html.glass-refract:not([data-skin="mono"]) .rd-bar--bottom {
   <footer class="site-foot" id="site-foot">
     <span class="sf-lead">单文件本地阅读器 · 支持 EPUB / TXT · 运行时不联网</span>
     <span class="sf-lead-sm">单文件 · 离线</span>
-    <span class="sf-ver" data-ver>v2.29.4</span>
+    <span class="sf-ver" data-ver>v2.29.5</span>
   </footer>
 </div>
 
@@ -3031,18 +3031,15 @@ function showMenu(anchor, items, opts = {}) {
    但别的引擎不一定，所以第一次用之前先 try 一次，失败就永久降级回主线程分片实现。 */
 const SrWorker = {
   w: null, url: null, bookId: null, seq: 0, dead: false, loading: null,
+  /* Worker 里跑的源码。协议只有两条：load（整本一次塞进来）与 search。
+     曾经还有 begin/text/end 一套分块装载协议，后来实测不如一次性发（对比写在 load 里），
+     发送方早已全删，只剩 Worker 侧这几条分支空转，注释还在说「切成 512k 一批能喘口气」，
+     跟 load 里的结论正好相反。既然没人发，就一并删掉，别留两套互相矛盾的说明。 */
   code() {
     return [
       'let books = {};',
       'self.onmessage = (e) => {',
       '  const m = e.data || {};',
-      /* 分块装载：一次 postMessage 塞几百字万符，主线程要为一个克隆停 100ms 以上。
-         切成 512k 字一批，每批之间主线程能喘一口气，拼接在 Worker 里做，主线程不管 */
-      '  if (m.t === "begin") { books[m.id] = { parts: [], chs: m.chs }; return; }',
-      '  if (m.t === "text") { const b = books[m.id]; if (b && b.parts) b.parts.push(m.part); return; }',
-      '  if (m.t === "end") { const b = books[m.id];',
-      '    if (b && b.parts) { b.text = b.parts.join(""); b.parts = null; }',
-      '    self.postMessage({ t: "loaded", id: m.id, n: m.seq }); return; }',
       '  if (m.t === "load") { books[m.id] = { text: m.text, chs: m.chs };',
       '    self.postMessage({ t: "loaded", id: m.id, n: m.seq }); return; }',
       '  if (m.t === "search") {',
@@ -3516,7 +3513,7 @@ const IDENT_SHOW = { seal: '印章字', text: '名称与副标题', stats: '头�
 /* ---------- 版本：只有内置常量这一个来源 ---------- */
 const REPO = 'ruoqun/zhiye';                     // 纸页自己的仓库（fork 自纸湖，但这里是它的家）
 const REPO_URL = 'https://github.com/' + REPO;
-const APP_VER = '2.29.4';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
+const APP_VER = '2.29.5';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
 const verText = () => 'v' + APP_VER;
 /* 界面上的 [data-ver] 全是纯文本（页脚一个 span、设置里一个按钮），不指向任何外部地址。
    以前这里会把版本号链到上游仓库的 releases —— 纸页是本地 fork，点下去却在别人的项目里，
@@ -4193,6 +4190,7 @@ const Stats = {
 };
 /* 更新日志：设置里点版本号弹这一段。发新版时在最前面加一条就行 */
 const CHANGELOG = [
+  ['2.29.5', '分块的旧代码清掉了', 'Worker 里那套早就不用的分块装载分支连注释一起删掉；自检多两条，专门盯安全策略是不是真挂在页面头上、blob 通道有没有被改窄'],
   ['2.29.4', '更新日志不再是一篇长文', '版本弹窗默认只列最近 10 条、每条一句话，其余点「更早的 76 个」展开；说明里不再堆函数名、断言数与像素值'],
   ['2.29.3', '收藏的心会填满', '收藏后心形从空心变实心，不再只靠底色深浅区分'],
   ['2.29.2', '不联网这回是真生效了', '内容安全策略之前没真正装进页面，这次装上了：发不出任何外部请求，插图另存照旧可用'],
@@ -11441,6 +11439,36 @@ const SelfTest = {
       T.ok('能力：ok 与 miss 自洽', CAP.ok === (CAP.miss.length === 0), CAP.miss.join('/'));
       T.ok('仓库：是纸页自己的，不是上游', REPO === 'ruoqun/zhiye' && /^https:\/\/github\.com\/ruoqun\/zhiye$/.test(REPO_URL), REPO);
     } catch (e) { T.ok('版本与能力', false, e.message); }
+
+    /* ⑱ 安全策略的形状：这里不验「拦不拦得住」——离线或 file:// 下 fetch 本来就失败，
+       那样测出来是假绿；真正的运行时拦截交给 tests/test_guard.py 跑真浏览器。
+       这两种只钉「容易悄悄失效」的形状：
+       ① 标签必须真的只有一份、且挂在 head 上。曾经整段 meta 被误粘进 JS 块注释，
+          文件里搜得到那串字符串，浏览器却根本没读，谁都没发觉。
+       ② 指令必须逐条相等，不做子串匹配。抄来一份「更严」的策略（connect-src 'none'）
+          会打死插图另存为——它走 fetch(blob:)；而 connect-src blob: https://x 这种
+          「前缀看着对、实际放宽了」也必须判失败，所以按 ; 拆开后比名字。 */
+    try {
+      const metas = document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]');
+      T.ok('CSP：只有一份且挂在 head 上',
+        metas.length === 1 && !!metas[0].closest('head'),
+        '找到 ' + metas.length + ' 份' + (metas[0] && !metas[0].closest('head') ? '，但不在 head 里' : ''));
+      if (metas.length !== 1) {
+        T.ok('CSP：blob 通道完整且没放 eval', false, '标签数量不是 1，无从校验指令');
+      } else {
+        const src = metas[0].getAttribute('content') || '';
+        const dir = Object.create(null);
+        src.split(';').forEach((s) => {
+          const t = s.trim(); if (!t) return;
+          const i = t.indexOf(' ');
+          if (i < 0) dir[t.toLowerCase()] = '';       /* 'none' 这类只有名字的指令，值为空串 */
+          else dir[t.slice(0, i).toLowerCase()] = t.slice(i + 1).trim();
+        });
+        T.ok('CSP：blob 通道完整且没放 eval',
+          dir['connect-src'] === 'blob:' && dir['worker-src'] === 'blob:' && !dir['unsafe-eval'] && src.indexOf('unsafe-eval') < 0,
+          'connect-src=' + JSON.stringify(dir['connect-src']) + ' worker-src=' + JSON.stringify(dir['worker-src']));
+      }
+    } catch (e) { T.ok('CSP 策略形状', false, e.message); }
 
     return { total: T.list.length, fail: T.list.filter((x) => !x.pass), list: T.list };
   },

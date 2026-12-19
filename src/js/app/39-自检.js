@@ -310,6 +310,36 @@ const SelfTest = {
       T.ok('仓库：是纸页自己的，不是上游', REPO === 'ruoqun/zhiye' && /^https:\/\/github\.com\/ruoqun\/zhiye$/.test(REPO_URL), REPO);
     } catch (e) { T.ok('版本与能力', false, e.message); }
 
+    /* ⑱ 安全策略的形状：这里不验「拦不拦得住」——离线或 file:// 下 fetch 本来就失败，
+       那样测出来是假绿；真正的运行时拦截交给 tests/test_guard.py 跑真浏览器。
+       这两种只钉「容易悄悄失效」的形状：
+       ① 标签必须真的只有一份、且挂在 head 上。曾经整段 meta 被误粘进 JS 块注释，
+          文件里搜得到那串字符串，浏览器却根本没读，谁都没发觉。
+       ② 指令必须逐条相等，不做子串匹配。抄来一份「更严」的策略（connect-src 'none'）
+          会打死插图另存为——它走 fetch(blob:)；而 connect-src blob: https://x 这种
+          「前缀看着对、实际放宽了」也必须判失败，所以按 ; 拆开后比名字。 */
+    try {
+      const metas = document.querySelectorAll('meta[http-equiv="Content-Security-Policy"]');
+      T.ok('CSP：只有一份且挂在 head 上',
+        metas.length === 1 && !!metas[0].closest('head'),
+        '找到 ' + metas.length + ' 份' + (metas[0] && !metas[0].closest('head') ? '，但不在 head 里' : ''));
+      if (metas.length !== 1) {
+        T.ok('CSP：blob 通道完整且没放 eval', false, '标签数量不是 1，无从校验指令');
+      } else {
+        const src = metas[0].getAttribute('content') || '';
+        const dir = Object.create(null);
+        src.split(';').forEach((s) => {
+          const t = s.trim(); if (!t) return;
+          const i = t.indexOf(' ');
+          if (i < 0) dir[t.toLowerCase()] = '';       /* 'none' 这类只有名字的指令，值为空串 */
+          else dir[t.slice(0, i).toLowerCase()] = t.slice(i + 1).trim();
+        });
+        T.ok('CSP：blob 通道完整且没放 eval',
+          dir['connect-src'] === 'blob:' && dir['worker-src'] === 'blob:' && !dir['unsafe-eval'] && src.indexOf('unsafe-eval') < 0,
+          'connect-src=' + JSON.stringify(dir['connect-src']) + ' worker-src=' + JSON.stringify(dir['worker-src']));
+      }
+    } catch (e) { T.ok('CSP 策略形状', false, e.message); }
+
     return { total: T.list.length, fail: T.list.filter((x) => !x.pass), list: T.list };
   },
   /* 结果条：只在 ?selftest 或手动调用时出现，正常阅读永远看不到它 */

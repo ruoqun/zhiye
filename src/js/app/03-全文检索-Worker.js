@@ -11,18 +11,15 @@
    但别的引擎不一定，所以第一次用之前先 try 一次，失败就永久降级回主线程分片实现。 */
 const SrWorker = {
   w: null, url: null, bookId: null, seq: 0, dead: false, loading: null,
+  /* Worker 里跑的源码。协议只有两条：load（整本一次塞进来）与 search。
+     曾经还有 begin/text/end 一套分块装载协议，后来实测不如一次性发（对比写在 load 里），
+     发送方早已全删，只剩 Worker 侧这几条分支空转，注释还在说「切成 512k 一批能喘口气」，
+     跟 load 里的结论正好相反。既然没人发，就一并删掉，别留两套互相矛盾的说明。 */
   code() {
     return [
       'let books = {};',
       'self.onmessage = (e) => {',
       '  const m = e.data || {};',
-      /* 分块装载：一次 postMessage 塞几百字万符，主线程要为一个克隆停 100ms 以上。
-         切成 512k 字一批，每批之间主线程能喘一口气，拼接在 Worker 里做，主线程不管 */
-      '  if (m.t === "begin") { books[m.id] = { parts: [], chs: m.chs }; return; }',
-      '  if (m.t === "text") { const b = books[m.id]; if (b && b.parts) b.parts.push(m.part); return; }',
-      '  if (m.t === "end") { const b = books[m.id];',
-      '    if (b && b.parts) { b.text = b.parts.join(""); b.parts = null; }',
-      '    self.postMessage({ t: "loaded", id: m.id, n: m.seq }); return; }',
       '  if (m.t === "load") { books[m.id] = { text: m.text, chs: m.chs };',
       '    self.postMessage({ t: "loaded", id: m.id, n: m.seq }); return; }',
       '  if (m.t === "search") {',
