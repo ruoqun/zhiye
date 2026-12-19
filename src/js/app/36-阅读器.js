@@ -35,6 +35,17 @@ function confirmRestart(book, how, onOk, rd, onCancel) {
   };
 }
 
+/* 「从头读」真正落地的那一步：进度、百分比、读完标记一起清，再回到第一页。
+   两个入口共用它 —— 以前 showDetail 那条只 Reader.open 不清 finished，
+   一本标过「已读完」的书从详情点「从头读」，卡片上还挂着读完的勾、进度条停在 100%，
+   要等重新读到最后才会自己变回来。open() 本身不碰 finished，所以必须在这儿清。 */
+function restartBook(book) {
+  const cc = bookCfg(book.id);
+  cc.progress = null; cc.percent = 0; cc.finished = false;
+  Store.schedule();
+  Reader.open(book, { c: 0, o: 0 });
+}
+
 /* ===================== 阅读器 ===================== */
 /* _range 是全文件复用的同一个 Range：造 Range 很贵，而滚动回调里每秒可能要用几十次 */
 const _range = document.createRange();

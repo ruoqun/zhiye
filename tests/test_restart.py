@@ -14,6 +14,11 @@ BOOK = 'file:big.epub'
 MODAL_UP = ("()=>{const m=document.querySelector('#modal');"
             "return !!m && !m.hidden && document.querySelector('#modal-title').textContent.trim()}")
 
+OPEN_DETAIL_START = """()=>{document.querySelector('.book-more').click();
+    setTimeout(()=>{const it=[...document.querySelectorAll('.menu-item')]
+        .find(x=>x.textContent.includes('查看详情')); it&&it.click();
+        setTimeout(()=>{const s=document.querySelector('[data-act="start"]'); s&&s.click()},250)},60)}"""
+
 OPEN_MENU_START = """()=>{document.querySelector('.book-more').click();
     setTimeout(()=>{const it=[...document.querySelectorAll('.menu-item')]
         .find(x=>x.textContent.includes('从头开始读')); it&&it.click()},60)}"""
@@ -27,7 +32,8 @@ def main():
         c.eq('一本书上架', pg.evaluate("()=>document.querySelectorAll('.book').length"), 1)
 
         # 造一个「已经读到第 2 章」的状态，等下用它验证取消没动进度
-        pg.evaluate("()=>{window.Zhijian.S.cfg.books['%s'].progress={c:1,o:5}}" % BOOK)
+        # 进度 + 读完标记一起造：详情入口最容易漏清 finished
+        pg.evaluate("()=>{const c=window.Zhijian.S.cfg.books['%s'];c.progress={c:1,o:5};c.percent=1;c.finished=true}" % BOOK)
 
         # ① 默认要问
         pg.evaluate(OPEN_MENU_START)
@@ -44,18 +50,25 @@ def main():
              pg.evaluate("()=>{const p=window.Zhijian.S.cfg.books['%s'].progress;return p&&p.c===1&&p.o===5}" % BOOK),
              True)
         c.eq('取消后没进阅读器', pg.evaluate("()=>!!window.Zhijian.Reader.isOpen"), False)
+        c.eq('取消后读完标记也还在',
+             pg.evaluate("()=>window.Zhijian.S.cfg.books['%s'].finished" % BOOK), True)
         c.eq('取消后被记住的偏好仍是「要问」',
              pg.evaluate("()=>window.Zhijian.S.cfg.settings.askRestart"), True)
 
-        # ③ 勾「不再问」并确认：偏好落盘，书开了
-        pg.evaluate(OPEN_MENU_START)
-        pg.wait_for_timeout(500)
+        # ③ 走详情页入口，勾「不再问」并确认：偏好落盘、书开了、读完标记被清
+        pg.evaluate(OPEN_DETAIL_START)
+        pg.wait_for_timeout(600)
+        c.eq('详情入口也先弹确认', pg.evaluate(MODAL_UP), '从头读')
         pg.evaluate("()=>{document.querySelector('#restart-skip').checked=true}")
         pg.evaluate("()=>document.querySelector('[data-act=\"restart-ok\"]').click()")
         pg.wait_for_timeout(1200)
         c.eq('确认后进了阅读器', pg.evaluate("()=>!!window.Zhijian.Reader.isOpen"), True)
         c.eq('勾过之后偏好变成「不再问」',
              pg.evaluate("()=>window.Zhijian.S.cfg.settings.askRestart"), False)
+        c.eq('详情入口把读完标记清掉了',
+             pg.evaluate("()=>window.Zhijian.S.cfg.books['%s'].finished" % BOOK), False)
+        c.eq('百分比也回到 0',
+             pg.evaluate("()=>window.Zhijian.S.cfg.books['%s'].percent" % BOOK), 0)
 
         # ④ 再来一次：不弹窗，直接开
         pg.evaluate("()=>window.Zhijian.Reader.close()")

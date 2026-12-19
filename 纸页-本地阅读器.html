@@ -2797,7 +2797,7 @@ html.glass-refract:not([data-skin="mono"]) .rd-bar--bottom {
   <footer class="site-foot" id="site-foot">
     <span class="sf-lead">单文件本地阅读器 · 支持 EPUB / TXT · 运行时不联网</span>
     <span class="sf-lead-sm">单文件 · 离线</span>
-    <span class="sf-ver" data-ver>v2.30.0</span>
+    <span class="sf-ver" data-ver>v2.30.1</span>
   </footer>
 </div>
 
@@ -3516,7 +3516,7 @@ const IDENT_SHOW = { seal: '印章字', text: '名称与副标题', stats: '头�
 /* ---------- 版本：只有内置常量这一个来源 ---------- */
 const REPO = 'ruoqun/zhiye';                     // 纸页自己的仓库（fork 自纸湖，但这里是它的家）
 const REPO_URL = 'https://github.com/' + REPO;
-const APP_VER = '2.30.0';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
+const APP_VER = '2.30.1';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
 const verText = () => 'v' + APP_VER;
 /* 界面上的 [data-ver] 全是纯文本（页脚一个 span、设置里一个按钮），不指向任何外部地址。
    以前这里会把版本号链到上游仓库的 releases —— 纸页是本地 fork，点下去却在别人的项目里，
@@ -4193,6 +4193,7 @@ const Stats = {
 };
 /* 更新日志：设置里点版本号弹这一段。发新版时在最前面加一条就行 */
 const CHANGELOG = [
+  ['2.30.1', '详情页的从头读漏清了一个标记', '一本标过「已读完」的书从详情点「从头读」，卡片上还挂着读完的勾、进度条停在 100%；现在两个入口共用同一步，三样一起清'],
   ['2.30.0', '从头读会先问一句', '书架、详情、阅读器三个入口点「从头读」都先确认一次；第一次可以勾「以后直接开始，不再问」，想改回来在排版设置 → 更多'],
   ['2.29.6', '自检认得出大写的 eval 白名单', '查安全策略里有没有开 eval 时改成不分大小写：浏览器按 ASCII 不区分大小写认关键字，「UNSAFE-EVAL」一样生效'],
   ['2.29.5', '分块的旧代码清掉了', 'Worker 里那套早就不用的分块装载分支连注释一起删掉；自检多两条，专门盯安全策略是不是真挂在页面头上、blob 通道有没有被改窄'],
@@ -7754,7 +7755,7 @@ function bookMenu(b, anchor) {
     { label: '导出笔记…', icon: 'note', onClick: () => exportNotes(b) },
     { label: c.favorite ? '取消收藏' : '收藏', icon: 'heart', onClick: () => { const cc = bookCfg(b.id); cc.favorite = !cc.favorite; Store.schedule(); renderShelf(); } },
     { label: bookState(b) === 'done' ? '标为未读' : '标为已读完', icon: 'check', onClick: () => { const cc = bookCfg(b.id); cc.finished = bookState(b) !== 'done'; if (cc.finished) cc.percent = 1; else { cc.percent = 0; cc.progress = null; } Store.schedule(); renderShelf(); } },
-    { label: '从头开始读', icon: 'rotate', onClick: () => confirmRestart(b, 'progress', () => { const cc = bookCfg(b.id); cc.progress = null; cc.percent = 0; cc.finished = false; Store.schedule(); Reader.open(b, { c: 0, o: 0 }); }) },
+    { label: '从头开始读', icon: 'rotate', onClick: () => confirmRestart(b, 'progress', () => restartBook(b)) },
     '-',
     { label: '清除本书进度', icon: 'trash', danger: true, onClick: () => { delete S.cfg.books[b.id]; S.cfg.lastBook === b.id && (S.cfg.lastBook = null); Store.schedule(); renderShelf(); Toast.show('已清除「' + b.title + '」的进度'); } },
     ...(b.file && S.srcs.some((s) => s.kind === 'files') ? [{ label: '移出书架', icon: 'x', danger: true, onClick: () => { for (const s of S.srcs) if (s.kind === 'files' && s.files) { s.files = s.files.filter((f) => s.prefix + 'file:' + f.name !== b.id); s.name = (MOBILE ? '导入的 ' : '拖入的 ') + s.files.length + ' 个文件'; } syncPrimary(); saveSrcs(); delete S.cfg.books[b.id]; Store.schedule(); scan(); } }] : []),
@@ -7958,7 +7959,7 @@ function showDetail(b) {
   const act = (name, fn) => $$(`[data-act="${name}"]`, $('#modal')).forEach((x) => (x.onclick = () => fn(x)));
   act('read', () => { Modal.close(); Reader.open(b, c.progress || { c: 0, o: 0 }); });
   /* 点「从头读」先问一句：取消就退回详情，别让人以为窗是自己关的 */
-  act('start', () => confirmRestart(b, 'progress', () => { Modal.close(); Reader.open(b, { c: 0, o: 0 }); }, null, () => showDetail(b)));
+  act('start', () => confirmRestart(b, 'progress', () => { Modal.close(); restartBook(b); }, null, () => showDetail(b)));
   act('fav', (x) => { c.favorite = !c.favorite; Store.schedule(); x.className = 'btn ' + (c.favorite ? 'btn--accent' : ''); x.innerHTML = `${ic('heart')} ${c.favorite ? '已收藏' : '收藏'}`; renderShelf(); });
   act('clear', () => { delete S.cfg.books[b.id]; Store.schedule(); Modal.close(); renderShelf(); Toast.show('已清除进度'); });
   act('tag', () => { Modal.close(); openTagDialog(b); });
@@ -9036,6 +9037,17 @@ function confirmRestart(book, how, onOk, rd, onCancel) {
     if (skip && skip.checked && s.askRestart !== false) { s.askRestart = false; Store.schedule(); }
     Modal.close(); onOk();
   };
+}
+
+/* 「从头读」真正落地的那一步：进度、百分比、读完标记一起清，再回到第一页。
+   两个入口共用它 —— 以前 showDetail 那条只 Reader.open 不清 finished，
+   一本标过「已读完」的书从详情点「从头读」，卡片上还挂着读完的勾、进度条停在 100%，
+   要等重新读到最后才会自己变回来。open() 本身不碰 finished，所以必须在这儿清。 */
+function restartBook(book) {
+  const cc = bookCfg(book.id);
+  cc.progress = null; cc.percent = 0; cc.finished = false;
+  Store.schedule();
+  Reader.open(book, { c: 0, o: 0 });
 }
 
 /* ===================== 阅读器 ===================== */
