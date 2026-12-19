@@ -171,6 +171,54 @@ def main():
         }""")
         c.eq('整页图真的上了屏（以前整章没字，第一块就 break）', shot['n'] >= 1, True)
         c.eq('图片走 blob 地址（本地、不联网）', shot['blob'] >= 1, True)
+
+        # 图片在版面里占多大：以前 800×12000 的整页图被 max-height:58vh 卡成几十像素宽的一条，
+        # 两侧全是纸面空白。图片书与长条图要按版心宽铺满，高度不设上限
+        size = pg.evaluate("""() => {
+          const im = document.querySelector('.rd-bFig img');
+          const fig = im.closest('.rd-bFig');
+          return { imgbook: document.querySelector('#reader').dataset.imgbook,
+            w: im.clientWidth, figW: fig.clientWidth, maxH: getComputedStyle(im).maxHeight };
+        }""")
+        c.eq('阅读器认出了图片书并挂了标记', size['imgbook'], '1')
+        c.eq('整页图按版心宽铺满，不是窄条', abs(size['w'] - size['figW']) <= 2, True)
+        c.eq('整页图不再被 58vh 卡高度', size['maxH'], 'none')
+
+        # 换到上下滚动再量一次：两种模式下都得铺满（分页模式的列宽会变，所以按 fig 比）
+        pg.evaluate("()=>{document.querySelector('#reader').dataset.mode='scroll';}")
+        pg.wait_for_timeout(700)
+        size2 = pg.evaluate("""() => {
+          const im = document.querySelector('.rd-bFig img');
+          return { w: im.clientWidth, figW: im.closest('.rd-bFig').clientWidth };
+        }""")
+        c.eq('滚动模式下整页图同样铺满', abs(size2['w'] - size2['figW']) <= 2 and size2['w'] >= 600, True)
+
+        # 反向：普通文字书里的插图不能被这条规则牵连，仍守着 58vh
+        pg.evaluate("()=>{document.querySelector('#r-back').click();}")
+        pg.wait_for_timeout(700)
+        opened = pg.evaluate("""() => {
+          const el = [...document.querySelectorAll('.book')].find((x) => (x.dataset.id || '').includes('mixed'));
+          if (!el) return false;
+          el.querySelector('.book-cover').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          return true;
+        }""")
+        c.eq('夹插图的文字书也能打开', opened, True)
+        pg.wait_for_timeout(2200)
+        # 插图排在第 2 章后面，分页模式不会先渲染，所以临时塞一个同结构的 fig 进去量样式
+        normal = pg.evaluate("""() => {
+          const rd = document.querySelector('#reader');
+          const flow = document.querySelector('#r-flow');
+          const blk = document.createElement('div'); blk.className = 'rd-b';
+          const fig = document.createElement('div'); fig.className = 'rd-bFig';
+          const im = document.createElement('img');
+          im.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+          fig.appendChild(im); blk.appendChild(fig); flow.appendChild(blk);
+          const maxH = getComputedStyle(im).maxHeight;
+          blk.remove();
+          return { imgbook: rd.dataset.imgbook || '', maxH, vh: Math.round(innerHeight * 0.58) };
+        }""")
+        c.eq('文字书没有图片书标记', normal['imgbook'], '')
+        c.eq('文字书里的插图仍然受 58vh 限制', normal['maxH'], f"{normal['vh']}px")
         c.eq('pageerror 为 0', pg.errs, [])
     return c.finish()
 

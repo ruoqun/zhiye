@@ -1568,6 +1568,11 @@ body.is-selecting .site-foot { display: none; }
    后面的正文全被挤到下一栏，于是左半屏是图、右半屏是字，中间一大片空白。
    按栏高重算上限（单栏的七成左右），图才留得下位置给紧跟的那段说明文字 */
 .reader[data-cols="2"] .rd-flow .rd-b img { max-height: 40vh; }
+/* 图片书（漫画）与长条漫：一张 800×12000 的竖图，按 58vh 卡高度会缩成几十像素宽的一条线，
+   两边的纸面全是空的。这类图按宽度铺满版心、高度不设上限，读者往下滚着看。
+   普通插图仍守着 58vh，免得一张竖图占满整屏、把后面的正文全挤出视野 */
+.reader[data-imgbook="1"] .rd-flow .rd-bFig img,
+.rd-flow .rd-b img.rd-long { max-height: none; max-width: 100%; width: 100%; height: auto; }
 /* 双栏的中缝：两页之间一条极淡的竖线，两端各淡出一截，不碰到上下页边。
    位置固定不动 —— 一屏的位移正好是「版心 + 缝」，所以每一屏的缝都落在这条线上，
    不用跟着 flow 一起平移。灰度跟行线一档（前景色 10%），深色纸自己会反过来。
@@ -2797,7 +2802,7 @@ html.glass-refract:not([data-skin="mono"]) .rd-bar--bottom {
   <footer class="site-foot" id="site-foot">
     <span class="sf-lead">单文件本地阅读器 · 支持 EPUB / TXT · 运行时不联网</span>
     <span class="sf-lead-sm">单文件 · 离线</span>
-    <span class="sf-ver" data-ver>v2.32.0</span>
+    <span class="sf-ver" data-ver>v2.32.1</span>
   </footer>
 </div>
 
@@ -3516,7 +3521,7 @@ const IDENT_SHOW = { seal: '印章字', text: '名称与副标题', stats: '头�
 /* ---------- 版本：只有内置常量这一个来源 ---------- */
 const REPO = 'ruoqun/zhiye';                     // 纸页自己的仓库（fork 自纸湖，但这里是它的家）
 const REPO_URL = 'https://github.com/' + REPO;
-const APP_VER = '2.32.0';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
+const APP_VER = '2.32.1';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
 const verText = () => 'v' + APP_VER;
 /* 界面上的 [data-ver] 全是纯文本（页脚一个 span、设置里一个按钮），不指向任何外部地址。
    以前这里会把版本号链到上游仓库的 releases —— 纸页是本地 fork，点下去却在别人的项目里，
@@ -4193,6 +4198,7 @@ const Stats = {
 };
 /* 更新日志：设置里点版本号弹这一段。发新版时在最前面加一条就行 */
 const CHANGELOG = [
+  ['2.32.1', '漫画的图能放大了', '图片书与长条图以前被 58vh 按高度卡住，800×12000 的一页缩成几十像素宽的一条，现在按版心宽铺满、高度不设上限；普通插图仍守 58vh'],
   ['2.32.0', '图片书（漫画）能看了', '整本都是整页图的 epub 以前并成一章、最后当场崩，现在每页一章、按页翻，目录也能跳；spine 只写一节的文字书按目录补齐'],
   ['2.31.0', '能看懂这本书是怎么解析的', '详情页多了「解析诊断」：条目数、补扫结果、spine 长度、丢了几节，一屏说清；顺带修掉大小写在数据后面的包（流式写入）读出来是空的'],
   ['2.30.5', '目录齐、正文却只有开头', '压缩包自带的条目清单残缺时，正文只认得开头几节、字数也少一大截；现在不拿清单上的条目数当边界，中间坏一条也只丢那一条'],
@@ -5688,7 +5694,19 @@ const Epub = {
       /* SVG 的内嵌图属性叫 href，被清过的外部引用还留着 href="" 占位，删除时整个 <image> 一起走 */
       if (u) {
         if (im.tagName.toLowerCase() === 'image') im.setAttribute('href', u);
-        else im.setAttribute('src', u);
+        else {
+          im.setAttribute('src', u);
+          /* 长条图（高宽比 > 2.5，网页长漫与整页竖图都是）：按高度卡会把整张图缩成一根线，
+             打个标让 CSS 改成按宽度铺、高度放开 */
+          const mark = () => {
+            const nh = im.naturalHeight || 0, nw = im.naturalWidth || 0;
+            /* 宽度门槛挡掉分隔线之类的小长条：它们拉满版心只会更难看 */
+            if (nw >= 400 && nh && nh / nw > 2.5) im.classList.add('rd-long');
+          };
+          /* 刚设 src 时尺寸还是 0，得等 load */
+          if (im.complete && im.naturalWidth) mark();
+          else im.addEventListener('load', mark, { once: true });
+        }
         im.removeAttribute('data-src');
       } else im.remove();
     }
@@ -9414,6 +9432,9 @@ const Reader = {
     {
       const dd = R.data();
       const dg = dd && dd.epub && dd.epub.diag;
+      /* 图片书：整页图按版心宽铺满，不再被 58vh 卡成一条线（见 10-阅读器-布局.css） */
+      const rd = $('#reader');
+      if (rd) rd.dataset.imgbook = (dg && dg.imageBook) ? '1' : '';
       if (dg && dg.lost) {
         Toast.show(`「${dispTitle(book.title)}」有 ${dg.lost} 节正文读不出来（压缩包结构问题），目录里仍会列出`, { icon: 'info', dur: 5600 });
       } else if (dg && dg.spineFilled) {

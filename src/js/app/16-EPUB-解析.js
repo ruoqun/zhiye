@@ -1137,7 +1137,19 @@ const Epub = {
       /* SVG 的内嵌图属性叫 href，被清过的外部引用还留着 href="" 占位，删除时整个 <image> 一起走 */
       if (u) {
         if (im.tagName.toLowerCase() === 'image') im.setAttribute('href', u);
-        else im.setAttribute('src', u);
+        else {
+          im.setAttribute('src', u);
+          /* 长条图（高宽比 > 2.5，网页长漫与整页竖图都是）：按高度卡会把整张图缩成一根线，
+             打个标让 CSS 改成按宽度铺、高度放开 */
+          const mark = () => {
+            const nh = im.naturalHeight || 0, nw = im.naturalWidth || 0;
+            /* 宽度门槛挡掉分隔线之类的小长条：它们拉满版心只会更难看 */
+            if (nw >= 400 && nh && nh / nw > 2.5) im.classList.add('rd-long');
+          };
+          /* 刚设 src 时尺寸还是 0，得等 load */
+          if (im.complete && im.naturalWidth) mark();
+          else im.addEventListener('load', mark, { once: true });
+        }
         im.removeAttribute('data-src');
       } else im.remove();
     }

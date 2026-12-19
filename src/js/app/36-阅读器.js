@@ -103,6 +103,9 @@ const Reader = {
     {
       const dd = R.data();
       const dg = dd && dd.epub && dd.epub.diag;
+      /* 图片书：整页图按版心宽铺满，不再被 58vh 卡成一条线（见 10-阅读器-布局.css） */
+      const rd = $('#reader');
+      if (rd) rd.dataset.imgbook = (dg && dg.imageBook) ? '1' : '';
       if (dg && dg.lost) {
         Toast.show(`「${dispTitle(book.title)}」有 ${dg.lost} 节正文读不出来（压缩包结构问题），目录里仍会列出`, { icon: 'info', dur: 5600 });
       } else if (dg && dg.spineFilled) {
