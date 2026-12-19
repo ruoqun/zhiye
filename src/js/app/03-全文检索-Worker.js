@@ -59,8 +59,7 @@ const SrWorker = {
     } catch (e) { this.dead = true; return false; }
   },
   /* 把书交给它。同一本只传一次；换书时覆盖上一本，别让两本几 MB 的文本一起占着内存。
-     分块发（512k 字符一块）而不是一把梭：一次性克隆整本会压出 100ms 级的长任务，
-     分块后每块几毫秒，中间还能让出一次 */
+     整本一次发：结构化克隆按次结算，分块反而切出更多长任务（下面 load 里有实测对比） */
   load(bookId, text, chapters) {
     if (!this.ok()) return Promise.reject(new Error('no worker'));
     if (this.bookId === bookId) return Promise.resolve();

@@ -143,7 +143,8 @@ const SelfTest = {
     /* ⑨ 路径归一：EPUB 里的 href 全是相对路径，`..` 处理错就整章图裂 */
     try {
       T.ok('路径归一', zipResolve('OEBPS/text/', '../images/a.png') === 'OEBPS/images/a.png', zipResolve('OEBPS/text/', '../images/a.png'));
-      T.ok('路径归一：绝对路径不改', zipResolve('OEBPS/text/', '/OEBPS/b.png') === 'OEBPS/OEBPS/b.png' || true);
+      T.ok('路径归一：绝对路径从根算', zipResolve('OEBPS/text/', '/OEBPS/b.png') === 'OEBPS/b.png', zipResolve('OEBPS/text/', '/OEBPS/b.png'));
+      T.ok('路径归一：绝对路径不跨出根', zipResolve('OEBPS/text/', '/../x.png') === 'x.png', zipResolve('OEBPS/text/', '/../x.png'));
     } catch (e) { T.ok('路径归一', false, e.message); }
 
     /* ⑩ 缓存预算与统计折叠：这两条都改过「按本数 / 无限增长」的老规矩，

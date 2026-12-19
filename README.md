@@ -52,7 +52,8 @@
 | Chrome / Edge 111+ | 完整（含文件夹模式、Local Font Access、FSA 写回配置） |
 | Chrome / Edge < 111 | 可读，缺 `color-mix` 强调色与 CSS 高亮；设置里的「浏览器能力」会写明 |
 | Firefox | 可读。无目录选择 API，只能多选文件导入；进度存浏览器本地 |
-| Safari 16.2+ | 可读，同上（无 FSA 写回） |
+| Safari 16.4+ | 可读，同上（无 FSA 写回） |
+| Safari 16.2–16.3 | 界面可开，但解不开 EPUB（缺 `DecompressionStream`），只能读 TXT |
 | 手机 / 平板 | 可读。目录选择在移动端不保活，纸页主动退回「多选文件」路径 |
 
 **已知未验证**：仅 Chromium 做过系统回归；Firefox / Safari 只做了人工冒烟，没有自动化覆盖。上报兼容问题请附浏览器版本与「浏览器能力」截图。

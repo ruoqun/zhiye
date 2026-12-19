@@ -1,7 +1,7 @@
 /* ---------- 版本：只有内置常量这一个来源 ---------- */
 const REPO = 'ruoqun/zhiye';                     // 纸页自己的仓库（fork 自纸湖，但这里是它的家）
 const REPO_URL = 'https://github.com/' + REPO;
-const APP_VER = '2.29.1';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
+const APP_VER = '2.29.2';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
 const verText = () => 'v' + APP_VER;
 /* 界面上的 [data-ver] 全是纯文本（页脚一个 span、设置里一个按钮），不指向任何外部地址。
    以前这里会把版本号链到上游仓库的 releases —— 纸页是本地 fork，点下去却在别人的项目里，
@@ -10,6 +10,7 @@ function applyVersion() {
   document.querySelectorAll('[data-ver]').forEach((el) => { el.textContent = verText(); });
 }
 /* 浏览器能力：纸页的配色和划词高亮靠三样较新的 CSS 特性，最低 Chrome 111 / Safari 16.2 / Firefox 113。
+   （整站可运行的下限还要看解压：EPUB 依赖 DecompressionStream，Safari 要到 16.4，见 README 兼容性表。）
    旧一点的内核不会报错，只会「悄悄变素」—— 强调色回落成灰、高亮整块不显示，
    用户容易以为是软件本身素。这里只做检测并把结果写进设置，一条渲染路径都不改。 */
 const CAP = (() => {

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>纸页 · 环境探测</title>
+<style>
+body{font:16px/1.6 -apple-system,"PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",sans-serif;color:#1f1c17;background:#f7f5f0;margin:0;padding:18px 16px 40px}
+h1{font-size:19px;margin:0 0 4px}
+.sub{color:#6b6560;font-size:13px;margin:0 0 6px}
+h2{font-size:13px;color:#8a4b22;margin:22px 0 4px;padding-bottom:4px;border-bottom:1px solid #ddd6ca;letter-spacing:.05em}
+table{width:100%;border-collapse:collapse;font-size:14px}
+td{padding:6px 2px;border-bottom:1px solid #eae5db;vertical-align:top}
+td.v{text-align:right;white-space:nowrap;font-weight:700;padding-left:10px}
+.ok{color:#146c2e}
+.no{color:#a52218}
+.warn{color:#8a5a00}
+.verdict{margin:20px 0 0;padding:14px;border:2px solid #a52218;background:#fff;font-size:15px;font-weight:700;line-height:1.5}
+.verdict.good{border-color:#146c2e}
+.boot{margin:0 0 10px;padding:12px 14px;background:#ffe9e7;border:2px solid #a52218;color:#7a1810;font-size:15px;font-weight:700;line-height:1.5}
+.boot-s{display:block;margin-top:6px;font-size:13px;font-weight:400}
+.boot.ok{background:#e8f5ec;border-color:#146c2e;color:#146c2e;font-size:14px;font-weight:700;padding:9px 12px}
+.ua{word-break:break-all;font-size:12px;color:#4a453f;background:#fff;border:1px solid #e0dacd;padding:8px;margin-top:6px;line-height:1.5}
+.tip{font-size:13px;color:#6b6560;margin:10px 0 0}
+</style>
+</head>
+<body>
+<h1>纸页 · 环境探测</h1>
+<p class="sub">若这张表有内容，说明此浏览器会执行页面脚本；表格本身为空或看不到任何文字，说明脚本被拦了。</p>
+
+<div id="boot" class="boot">✗ 这一页的脚本没有执行<br><span class="boot-s">这行字是写死在 HTML 里的。它还在，就说明这个浏览器没有运行本地文件里的 JavaScript——纸页的内容全靠脚本渲染，在这种浏览器里必然是白屏。</span></div>
+<noscript><div class="boot">✗ 浏览器禁用了 JavaScript</div></noscript>
+
+<div id="verdict" class="verdict" style="display:none">正在检测…</div>
+
+<div class="ua" id="ua" style="display:none"></div>
+
+<h2>语法（决定纸页能否启动）</h2>
+<table id="t-syn"></table>
+
+<h2>样式能力（决定画面是否完整）</h2>
+<table id="t-css"></table>
+
+<h2>接口（决定书架与字体能用多少）</h2>
+<table id="t-api"></table>
+
+<p class="tip" id="tip"></p>
+
+<script>
+/* 本页刻意用 ES5 写：不支持箭头函数的内核也要能跑起来，否则测不出东西。 */
+(function () {
+  /* 能走到这一行，就说明本地 JS 能执行：立刻把顶部的红色警告换成绿色凭证 */
+  var bootEl = document.getElementById('boot');
+  if (bootEl) { bootEl.className = 'boot ok'; bootEl.innerHTML = '✓ 脚本已执行 —— 这个浏览器允许本地文件运行 JavaScript'; }
+  var verdEl = document.getElementById('verdict');
+  if (verdEl) verdEl.style.display = '';
+
+  /* 检测中途崩了也要把断点报出来，别停在「正在检测」 */
+  window.onerror = function (msg, src, line) {
+    var v = document.getElementById('verdict');
+    if (v) { v.className = 'verdict'; v.innerHTML = '检测中途出错：' + msg + '（第 ' + line + ' 行）'; }
+    return false;
+  };
+
+  var rows = { syn: [], css: [], api: [] };
+  function add(group, name, ok, note) { rows[group].push({ name: name, ok: ok, note: note || '' }); }
+  function can(code) { try { new Function(code); return true; } catch (e) { return false; } }
+  function supports(prop, val) {
+    try {
+      if (window.CSS && CSS.supports) return !!CSS.supports(prop, val);
+      return false;
+    } catch (e) { return false; }
+  }
+
+  /* ---------- 语法台阶 ---------- */
+  var G = [
+    ['箭头函数 / let / const', 'var f=function(){return 1};'],
+    ['模板字符串', 'var s=`x`;'],
+    ['类 + 类字段', 'class A{x=1};'],
+    ['可选链 obj?.a', 'var a={b:1};return a?.b;'],
+    ['空值合并 a??b', 'var a=null;return a??1;'],
+    ['逻辑赋值 a||=b', 'var a=1;a||=2;return a;'],
+    ['可选 catch 绑定', 'try{}catch{}'],
+    ['静态块 static{}', 'class A{static{}}'],
+    ['数字分隔符 1_000', 'return 1_000;']
+  ];
+  var lowest = null;
+  for (var i = 0; i < G.length; i++) {
+    var ok = can(G[i][1]);
+    add('syn', G[i][0], ok, ok ? '' : '不支持');
+    if (!ok && lowest === null) lowest = G[i][0];
+  }
+
+  /* ---------- 样式 ---------- */
+  add('css', 'oklch 颜色', supports('color', 'oklch(0.5 0.1 30)'), '纸页配色基座');
+  add('css', 'color-mix 混色', supports('color', 'color-mix(in oklch, red, blue)'), '半透明铺底');
+  var hasHas = false;
+  try { document.querySelector('body:has(> p)'); hasHas = true; } catch (e) { hasHas = false; }
+  add('css', ':has() 选择器', hasHas, '');
+  add('css', 'backdrop-filter 毛玻璃', supports('backdrop-filter', 'blur(1px)'), '');
+  add('css', 'dvh 动态视口', supports('height', '100dvh'), '');
+  add('css', 'scrollbar-width', supports('scrollbar-width', 'thin'), '');
+
+  /* ---------- 接口 ---------- */
+  add('api', 'IndexedDB', !!window.indexedDB, '记书架用；无则每次重选');
+  add('api', 'DecompressionStream', !!window.DecompressionStream, '缺则解不开 EPUB');
+  add('api', 'showDirectoryPicker', !!window.showDirectoryPicker, '缺则只能选文件');
+  add('api', 'CSS.highlights 划词高亮', !!(window.CSS && CSS.highlights), '缺则高亮不显示');
+  add('api', 'queryLocalFonts 字体枚举', !!window.queryLocalFonts, '缺则手输字体名');
+  add('api', 'ResizeObserver', !!window.ResizeObserver, '');
+  add('api', 'requestIdleCallback', !!window.requestIdleCallback, '');
+  add('api', 'FontFace 自定义字体', !!window.FontFace, '');
+  add('api', 'ClipboardItem 复制图片', !!window.ClipboardItem, '');
+  add('api', 'Array.prototype.at', !!(Array.prototype.at), '');
+  add('api', 'structuredClone', !!window.structuredClone, '');
+
+  var lsOK = false;
+  try { localStorage.setItem('__probe', '1'); lsOK = localStorage.getItem('__probe') === '1'; localStorage.removeItem('__probe'); } catch (e) { lsOK = false; }
+  add('api', 'localStorage 可写', lsOK, 'file:// 下部分内核会禁');
+
+  /* ---------- 落表 ---------- */
+  function paint(group, id) {
+    var tb = document.getElementById(id), h = '', arr = rows[group];
+    for (var i = 0; i < arr.length; i++) {
+      var r = arr[i];
+      h += '<tr><td>' + r.name + (r.note ? '<br><span style="font-size:12px;color:#6b6560">' + r.note + '</span>' : '') +
+           '</td><td class="v ' + (r.ok ? 'ok' : 'no') + '">' + (r.ok ? '支持' : '不支持') + '</td></tr>';
+    }
+    tb.innerHTML = h;
+  }
+  paint('syn', 't-syn'); paint('css', 't-css'); paint('api', 't-api');
+
+  var uaEl = document.getElementById('ua'); uaEl.style.display = ''; uaEl.innerHTML = '协议：' + location.protocol + '<br>UA：' + navigator.userAgent;
+
+  /* ---------- 结论 ---------- */
+  var v = document.getElementById('verdict');
+  var hasOklch = supports('color', 'oklch(0.5 0.1 30)');
+  var hasMix = supports('color', 'color-mix(in oklch, red, blue)');
+  var hasDir = !!window.showDirectoryPicker;
+
+  if (lowest) {
+    v.className = 'verdict';
+    v.innerHTML = '语法定在「' + lowest + '」之前 —— 纸页会整块不执行、页面全空。<br>这就是打不开的直接原因。';
+  } else if (!hasOklch || !hasMix) {
+    v.className = 'verdict';
+    v.innerHTML = '语法够用，但缺 oklch / color-mix —— 纸页能跑，画面会掉成无底色黑字。' +
+      '<br>需要给所有颜色补十六进制兜底。';
+  } else {
+    v.className = 'verdict good';
+    v.innerHTML = '这套组合纸页应当能完整运行。<br>若仍打不开，问题在打开方式（被当作文档预览 / 脚本被拦），不是内核。';
+  }
+
+  document.getElementById('tip').innerHTML = '把这一页截图发回来即可。目录方案：' +
+    (hasDir ? '可直接读文件夹' : '只能逐个选文件') + '。';
+
+  /* ---------- 异步：真的开一次 IndexedDB ---------- */
+  try {
+    var req = window.indexedDB.open('__probe_db', 1);
+    req.onsuccess = function () {
+      req.result.close();
+      try { window.indexedDB.deleteDatabase('__probe_db'); } catch (e) {}
+    };
+    req.onerror = function () {
+      var tb = document.getElementById('t-api');
+      var tr = tb.lastElementChild;
+      if (tr) tr.innerHTML = tr.innerHTML.replace('支持', '开了就错');
+    };
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>

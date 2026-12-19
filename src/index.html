@@ -4,12 +4,13 @@
   本文件是「纸页」的修改版，改动如下（AGPL-3.0 要求标注）：
     · 改名「纸页」，去掉百度统计、不蒜子访问计数、GitHub 版本联网检查（代码与调用都删干净了）；
     · 书架除 .txt 外支持 .epub：内置 EPUB 解析器把书抽成「整串文本 + 章节字符区间」，
-      之后完全走原有的分页/目录/进度/检索/朗读内核（正文图片与书内 CSS 不参与排版）；
-    · 示例书改为页面内置生成，运行时不发出任何网络请求；
-    · 文件头的 Content-Security-Policy 把「不联网」变成机制：书里万一有清洗漏掉的标签，
+      之后走原有的分页/目录/进度/检索/朗读内核；正文里的插图、SVG、表格、MathML 都保留，
+      书内 CSS 收进 #r-flow 作用域，不会污染界面；
+    · 不带任何内置示例书，运行时不发出任何网络请求；
+    · 页面头的 Content-Security-Policy 把「不联网」变成机制：书里万一有清洗漏掉的标签，
       页面也发不出请求、起不了插件框架、改不了相对路径（见 <head> 里那段注释）。
-      运行时下限 Chrome 111 / Safari 16.2 / Firefox 113；低版本不会报错，只会少了
-      color-mix 的强调色与 CSS 高亮，设置里的「浏览器能力」会如实写出来。
+      运行时下限 Chrome 111 / Safari 16.4 / Firefox 113（解 EPUB 依赖 DecompressionStream，
+      Safari 要到 16.4）；更低版本不会报错，只会少了 color-mix 强调色、CSS 高亮与 EPUB 解压。
     · 回归测试在同目录 tests/（README 写了怎么跑）。
   原始版权与许可见下。
   Copyright (C) 2026 bizihucom
@@ -37,6 +38,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>纸页 · 本地 EPUB 阅读器</title>
+<!-- 内容安全策略：给「运行时不联网」补一层机制，不只靠自觉。
+     书里什么都可能有，sanitizeTree 是第一道闸；万一哪天漏掉一个标签，这里还能兜住——
+       · connect-src blob:   只放行内存里的 blob，外部 fetch / XHR / WebSocket 全拦
+                             （不能写 'none'：插图菜单的「另存为 / 复制原图」要用 fetch(blob:) 取像素级原图）
+       · object-src / frame-src 'none'   插件与内嵌框架整个关掉
+       · base-uri 'none'      挡住 <base> 篡改相对路径（书里塞一个就能把图片地址改走）
+     必须放行的几样，都是本机内存里的东西，不是网络：
+       · img-src / font-src / media-src  blob: data:   插图、自定义字体、自定义背景图
+       · worker-src blob:                               检索线程是从 Blob 造的（单文件没有别的办法）
+       · script-src / style-src 'unsafe-inline'         全部代码与书内 CSS 都内联在本文件里 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; font-src blob: data:; media-src blob: data:; worker-src blob:; connect-src blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <style>
 /* @@CSS@@ */
 </style>
@@ -149,7 +161,7 @@
   <footer class="site-foot" id="site-foot">
     <span class="sf-lead">单文件本地阅读器 · 支持 EPUB / TXT · 运行时不联网</span>
     <span class="sf-lead-sm">单文件 · 离线</span>
-    <span class="sf-ver" data-ver>v2.29.1</span>
+    <span class="sf-ver" data-ver>v2.29.2</span>
   </footer>
 </div>
 

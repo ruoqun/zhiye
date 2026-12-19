@@ -118,6 +118,9 @@ function zipResolve(base, href) {
   let h = String(href || '').split('#')[0];
   if (!h) return '';
   try { h = decodeURIComponent(h); } catch (e) { /* 原样保留 */ }
+  /* 以单个 / 开头是「包内绝对路径」，相对 OCF 根（含 mimetype 的那一层）算，不能拼在 base 后面。
+     // 开头是协议相对 URL，不属于这一类，照旧走拼接后会被 sanitize 拦掉。 */
+  if (h.charCodeAt(0) === 47 && h.charCodeAt(1) !== 47) base = '';
   const seg = (base + h).split('/'); const out = [];
   for (const s of seg) { if (!s || s === '.') continue; if (s === '..') out.pop(); else out.push(s); }
   return out.join('/');
@@ -343,16 +346,43 @@ async function scopeBookCss(css, base, ex) {
   }
   const ROOT = '#r-flow';
   const ROOT_OK = /^(font|line-height|letter-spacing|word-spacing|color$|text-align|writing-mode|text-indent|font-variant|font-feature)/i;
+  /* 扫花括号时跳过引号字符串：书内 CSS 里 content:"{"、font-family:"a}b" 这类写法不算罕见，
+     不跳过就会把规则体截断在字符串中间，后面整段样式错位。 */
+  const skipStr = (text, i) => {
+    const quote = text[i];
+    let q = i + 1;
+    while (q < text.length) {
+      if (text[q] === '\\') { q += 2; continue; }
+      if (text[q] === quote) return q + 1;
+      q++;
+    }
+    return text.length;
+  };
+  const openBrace = (text, from) => {
+    let i = from;
+    while (i < text.length) {
+      const ch = text[i];
+      if (ch === '"' || ch === "'") { i = skipStr(text, i); continue; }
+      if (ch === '{') return i;
+      i++;
+    }
+    return -1;
+  };
   const parse = (text) => {
     let res = '', p = 0;
     let guard = 0;
     while (p < text.length) {
       if (++guard > 20000) break;             // 防呆：任何情况下都不许在这里死循环
-      const brace = text.indexOf('{', p);
+      const brace = openBrace(text, p);
       if (brace < 0) break;
       const sel = text.slice(p, brace).trim();
       let depth = 1, q = brace + 1;
-      while (q < text.length && depth) { if (text[q] === '{') depth++; else if (text[q] === '}') depth--; q++; }
+      while (q < text.length && depth) {
+        const ch = text[q];
+        if (ch === '"' || ch === "'") { q = skipStr(text, q); continue; }
+        if (ch === '{') depth++; else if (ch === '}') depth--;
+        q++;
+      }
       if (q <= p) break;
       const nextP = q;                         // 每轮都从 q 往后走，continue 也不能漏掉这一步
       const body = text.slice(brace + 1, q - 1);
@@ -606,17 +636,7 @@ const Epub = {
       const pick = byName || byId;
       if (pick) navPath = pick.path;
     }
-    /* 老式写法：<meta name="cover" content="item-id">
-<!-- 内容安全策略：给「运行时不联网」补一层机制，不只靠自觉。
-     书里什么都可能有，sanitizeTree 是第一道闸；万一哪天漏掉一个标签，这里还能兜住——
-       · connect-src 'none'   页面与 Worker 都发不出 fetch / XHR / WebSocket
-       · object-src / frame-src 'none'   插件与内嵌框架整个关掉
-       · base-uri 'none'      挡住 <base> 篡改相对路径（书里塞一个就能把图片地址改走）
-     必须放行的三样，都是本机内存里的东西，不是网络：
-       · img-src / font-src / media-src  blob: data:   插图、自定义字体、自定义背景图
-       · worker-src blob:                               检索线程是从 Blob 造的（单文件没有别的办法）
-       · script-src / style-src 'unsafe-inline'         全部代码与书内 CSS 都内联在本文件里 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:; font-src blob: data:; media-src blob: data:; worker-src blob:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"> 或 <guide><reference type="cover"> */
+    /* 老式写法：<meta name="cover" content="item-id"> 或 <guide><reference type="cover"> */
     if (!coverImg) {
       const mt = [...opf.getElementsByTagName('meta')].find((m) => (m.getAttribute('name') || '').toLowerCase() === 'cover');
       const cid = mt && (mt.getAttribute('content') || '').trim();
@@ -1230,7 +1250,7 @@ const Lib = {
 };
 
 /* 检索专用文本缓存。与 Lib.cache 分开的两条理由：
-   ① 结构缓存只留 6 本，而一次全库检索要挨本过一遍——第 7 本起就开始互相挤，
+   ① 结构缓存按 300 MB / 24 本封顶，而一次全库检索要挨本过一遍——书一多就开始互相挤，
       大书每被挤掉一次就要重新解压 + DOM 解析一遍（实测一本 3.5 MB 的 425 节 EPUB 约 4 秒）。
    ② 检索只要「正文 + 章表」，不需要段落、DOM、EPUB 包。同一本书，纯文本约 1~2 MB，
       结构要几十 MB。留着便宜的、丢掉贵的，才能在内存不炸的前提下命中缓存。

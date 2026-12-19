@@ -98,7 +98,7 @@ function ruleEditHTML(ST, bid) {
       ${ST.kind === 'line' ? '' : `<div class="set-row" style="margin-top:10px"><label style="width:66px">替换为</label><input class="field" id="rule-rep" placeholder="留空就是直接删掉" value="${esc(r.rep || '')}" style="flex:1;min-width:0"></div>`}
       ${bid ? `<div class="set-row" style="margin-top:12px"><label style="width:66px">范围</label><div class="seg" id="rule-scope"><button data-v="book" aria-pressed="${ST.scope === 'book'}">只对这本书</button><button data-v="all" aria-pressed="${ST.scope === 'all'}">所有书</button></div></div>` : ''}
       <div class="set-group" style="margin-top:16px"><h4 style="margin:0 0 6px">试一段</h4>
-        <textarea class="field field--area" id="rule-try" rows="2" style="min-height:54px" placeholder="粘一段正文进来，看看会不会误伤" style="width:100%;font-size:13px">${esc(ST.sample || '')}</textarea>
+        <textarea class="field field--area" id="rule-try" rows="2" style="min-height:54px;width:100%;font-size:13px" placeholder="粘一段正文进来，看看会不会误伤">${esc(ST.sample || '')}</textarea>
         <div class="rule-prev" id="rule-prev"></div></div>`;
 }
 

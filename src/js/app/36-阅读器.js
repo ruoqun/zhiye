@@ -756,7 +756,7 @@ const Reader = {
     for (const c of d.chapters) { if (c === ch) break; pre += c.end - c.start; }
     return pre + (R.offset || 0);
   },
-  updateFav() { const c = S.cfg.books[this.book.id] || {}; const b = $('#r-fav'); b.classList.toggle('is-on', !!c.favorite); b.dataset.tooltip = c.favorite ? '取消收藏' : '收藏'; $('use', b).setAttribute('href', c.favorite ? '#i-heart' : '#i-heart'); b.setAttribute('aria-pressed', c.favorite ? 'true' : 'false'); },
+  updateFav() { const c = S.cfg.books[this.book.id] || {}; const b = $('#r-fav'); b.classList.toggle('is-on', !!c.favorite); b.dataset.tooltip = c.favorite ? '取消收藏' : '收藏'; $('use', b).setAttribute('href', '#i-heart'); b.setAttribute('aria-pressed', c.favorite ? 'true' : 'false'); },
   /* 顶栏与底栏的数字、开关的唯一刷新口：章名、总进度、章内进度、书签态、朗读态。
      它会被滚动回调节流调用，所以只写文本与属性，绝不重建 DOM */
   updateUI() {

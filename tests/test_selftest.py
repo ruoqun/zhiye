@@ -15,7 +15,7 @@ def main():
     c = Checks('纯函数自检')
     with server() as u, sync_playwright() as pw, browser(pw) as b, page(b) as pg:
         pg.goto(u + '?selftest')
-        # 等结果条出现而不是固定睡 5s：机器冷启动时 92 条要跑几秒，固定等待会偶发假红
+        # 等结果条出现而不是固定睡 5s：机器冷启动时 93 条要跑几秒，固定等待会偶发假红
         try:
             pg.wait_for_selector('#selftest-bar', timeout=20000)
         except Exception:
@@ -30,7 +30,7 @@ def main():
             if m:
                 ok, total = int(m.group(1)), int(m.group(2))
                 c.eq(f'全部通过（{ok}/{total}）', ok, total)
-                c(f"断言条数不少于 92（当前 {total}）", total >= 92)
+                c(f"断言条数不少于 93（当前 {total}）", total >= 93)
             c('没有失败标红', 'fail' not in bar['cls'].lower())
         c.eq('pageerror 为 0', pg.errs, [])
     return c.finish()
