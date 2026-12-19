@@ -1,7 +1,7 @@
 /* ---------- 版本：只有内置常量这一个来源 ---------- */
 const REPO = 'ruoqun/zhiye';                     // 纸页自己的仓库（fork 自纸湖，但这里是它的家）
 const REPO_URL = 'https://github.com/' + REPO;
-const APP_VER = '2.29.5';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
+const APP_VER = '2.30.0';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
 const verText = () => 'v' + APP_VER;
 /* 界面上的 [data-ver] 全是纯文本（页脚一个 span、设置里一个按钮），不指向任何外部地址。
    以前这里会把版本号链到上游仓库的 releases —— 纸页是本地 fork，点下去却在别人的项目里，
@@ -42,7 +42,7 @@ const DEFAULT_MODE = (() => {
      hidden   用户移出书架的书（文件还在原处，只是不显示） */
 const DEFAULTS = {
   version: 1, app: '纸页', identity: { ...IDENTITY_DEFAULTS },
-  settings: { bookCss: true, theme: 'paper', font: 'serif', size: 18, lh: 1.9, ls: 0, pp: 0.9, margin: 2, mode: DEFAULT_MODE, anim: 'slide', ttsRate: 1, autoSec: 8, wheel: true, tapZone: true, autoTheme: true, glass: false, twoCol: false, rule: false, ruleStyle: 'solid', ruleW: 1, ruleDash: 6, ruleGap: 6, ruleAlpha: 0.18, ruleOff: -6, ruleOffVer: 2, textAlpha: 100, bgId: '', bgAlpha: 0.35, bgSat: 100, bgRot: 0, bgBlur: 0, rot: 0, indent: 2, vtext: 0, weight: 400, forceWeight: true },
+  settings: { bookCss: true, theme: 'paper', font: 'serif', size: 18, lh: 1.9, ls: 0, pp: 0.9, margin: 2, mode: DEFAULT_MODE, anim: 'slide', ttsRate: 1, autoSec: 8, wheel: true, tapZone: true, autoTheme: true, glass: false, twoCol: false, rule: false, ruleStyle: 'solid', ruleW: 1, ruleDash: 6, ruleGap: 6, ruleAlpha: 0.18, ruleOff: -6, ruleOffVer: 2, textAlpha: 100, bgId: '', bgAlpha: 0.35, bgSat: 100, bgRot: 0, bgBlur: 0, rot: 0, indent: 2, vtext: 0, weight: 400, forceWeight: true, askRestart: true },
   shelf: { view: 'grid', sort: 'recent', filter: 'all', scope: 'all', theme: 'auto', skin: 'paper', mode: 'book', perPage: 200, titleStrip: '【】「」《》', fullWidth: false },
   collections: [],
   tags: [],

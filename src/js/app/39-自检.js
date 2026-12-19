@@ -305,6 +305,8 @@ const SelfTest = {
     try {
       T.ok('版本：verText 就是内置常量', verText() === 'v' + APP_VER, verText());
       T.ok('版本：没有 verHref 这个函数', typeof verHref === 'undefined', typeof verHref);
+      /* 影响对话流畅度的默认值：缺失时会退回「一直问」是安全的，退回「一直不问」就不是了 */
+      T.ok('设置：从头读确认默认开着', DEFAULTS.settings.askRestart === true);
       T.ok('能力：CAP 形状正确', typeof CAP.ok === 'boolean' && Array.isArray(CAP.miss));
       T.ok('能力：ok 与 miss 自洽', CAP.ok === (CAP.miss.length === 0), CAP.miss.join('/'));
       T.ok('仓库：是纸页自己的，不是上游', REPO === 'ruoqun/zhiye' && /^https:\/\/github\.com\/ruoqun\/zhiye$/.test(REPO_URL), REPO);
@@ -334,9 +336,17 @@ const SelfTest = {
           if (i < 0) dir[t.toLowerCase()] = '';       /* 'none' 这类只有名字的指令，值为空串 */
           else dir[t.slice(0, i).toLowerCase()] = t.slice(i + 1).trim();
         });
+        /* eval 这一项扫的是整串而不是某条指令：它是值不是指令名，可能挂在 script-src 或
+           default-src 上。字形一律转小写再找——CSP 的关键字匹配按 ASCII 不区分大小写，
+           'UNSAFE-EVAL' 在浏览器里照样生效，区分大小写地找就等于放过它。
+           dir['unsafe-eval'] 那条只在把关键字误写成独立指令（无值）时才命中，
+           正常语法里它恒为空，留着是给这种拼歪的情况兜底。 */
+        const low = src.toLowerCase();
         T.ok('CSP：blob 通道完整且没放 eval',
-          dir['connect-src'] === 'blob:' && dir['worker-src'] === 'blob:' && !dir['unsafe-eval'] && src.indexOf('unsafe-eval') < 0,
-          'connect-src=' + JSON.stringify(dir['connect-src']) + ' worker-src=' + JSON.stringify(dir['worker-src']));
+          dir['connect-src'] === 'blob:' && dir['worker-src'] === 'blob:'
+          && !dir['unsafe-eval'] && low.indexOf('unsafe-eval') < 0,
+          'connect-src=' + JSON.stringify(dir['connect-src']) + ' worker-src=' + JSON.stringify(dir['worker-src'])
+          + (low.indexOf('unsafe-eval') >= 0 ? ' · 但出现了 unsafe-eval' : ''));
       }
     } catch (e) { T.ok('CSP 策略形状', false, e.message); }
 

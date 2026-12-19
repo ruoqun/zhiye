@@ -76,7 +76,7 @@ function bookMenu(b, anchor) {
     { label: '导出笔记…', icon: 'note', onClick: () => exportNotes(b) },
     { label: c.favorite ? '取消收藏' : '收藏', icon: 'heart', onClick: () => { const cc = bookCfg(b.id); cc.favorite = !cc.favorite; Store.schedule(); renderShelf(); } },
     { label: bookState(b) === 'done' ? '标为未读' : '标为已读完', icon: 'check', onClick: () => { const cc = bookCfg(b.id); cc.finished = bookState(b) !== 'done'; if (cc.finished) cc.percent = 1; else { cc.percent = 0; cc.progress = null; } Store.schedule(); renderShelf(); } },
-    { label: '从头开始读', icon: 'rotate', onClick: () => { const cc = bookCfg(b.id); cc.progress = null; cc.percent = 0; cc.finished = false; Store.schedule(); Reader.open(b, { c: 0, o: 0 }); } },
+    { label: '从头开始读', icon: 'rotate', onClick: () => confirmRestart(b, 'progress', () => { const cc = bookCfg(b.id); cc.progress = null; cc.percent = 0; cc.finished = false; Store.schedule(); Reader.open(b, { c: 0, o: 0 }); }) },
     '-',
     { label: '清除本书进度', icon: 'trash', danger: true, onClick: () => { delete S.cfg.books[b.id]; S.cfg.lastBook === b.id && (S.cfg.lastBook = null); Store.schedule(); renderShelf(); Toast.show('已清除「' + b.title + '」的进度'); } },
     ...(b.file && S.srcs.some((s) => s.kind === 'files') ? [{ label: '移出书架', icon: 'x', danger: true, onClick: () => { for (const s of S.srcs) if (s.kind === 'files' && s.files) { s.files = s.files.filter((f) => s.prefix + 'file:' + f.name !== b.id); s.name = (MOBILE ? '导入的 ' : '拖入的 ') + s.files.length + ' 个文件'; } syncPrimary(); saveSrcs(); delete S.cfg.books[b.id]; Store.schedule(); scan(); } }] : []),
@@ -279,7 +279,8 @@ function showDetail(b) {
   const body = $('#modal-body'), foot = $('#modal-foot');
   const act = (name, fn) => $$(`[data-act="${name}"]`, $('#modal')).forEach((x) => (x.onclick = () => fn(x)));
   act('read', () => { Modal.close(); Reader.open(b, c.progress || { c: 0, o: 0 }); });
-  act('start', () => { Modal.close(); Reader.open(b, { c: 0, o: 0 }); });
+  /* 点「从头读」先问一句：取消就退回详情，别让人以为窗是自己关的 */
+  act('start', () => confirmRestart(b, 'progress', () => { Modal.close(); Reader.open(b, { c: 0, o: 0 }); }, null, () => showDetail(b)));
   act('fav', (x) => { c.favorite = !c.favorite; Store.schedule(); x.className = 'btn ' + (c.favorite ? 'btn--accent' : ''); x.innerHTML = `${ic('heart')} ${c.favorite ? '已收藏' : '收藏'}`; renderShelf(); });
   act('clear', () => { delete S.cfg.books[b.id]; Store.schedule(); Modal.close(); renderShelf(); Toast.show('已清除进度'); });
   act('tag', () => { Modal.close(); openTagDialog(b); });

@@ -1,3 +1,40 @@
+/* 「从头读」会盖掉当前进度，所以要点两下才动。四个入口的代价不一样，文案分开写：
+   how='progress' 只把进度归零，书签、标签、笔记都还在；
+   how='all'      连整本书的配置一起删（书签、标签、收藏、分章规则全没）。
+   勾了「以后直接开始，不再问」就把 settings.askRestart 置 false，恢复开关在 排版设置 → 更多。
+   老配置里没有这个字段，一律当「要问」（askRestart !== false），不能因为缺字段就静默放行。
+   onCancel 只在「没做决定就关掉」时触发（取消按钮、Esc、点遮罩），
+   确认后自己调 Modal.close() 也会走到 onClose，用 decided 挡一下，别把取消回调也放出来。 */
+function confirmRestart(book, how, onOk, rd, onCancel) {
+  const s = S.cfg.settings;
+  if (s.askRestart === false) { onOk(); return; }
+  const all = how === 'all';
+  let decided = false;
+  Modal.show({
+    title: all ? '从头重读' : '从头读', small: true, rd: rd || null,
+    body: '<p class="hint" style="line-height:1.7">'
+      + (all
+        ? '这本书的<b>进度、书签、标签、收藏、分章规则</b>会一起清掉，回到第一页。清完没法撤回。'
+        : '会回到第一页重新开始，<b>当前进度会被覆盖</b>；书签、标签和笔记都还在。')
+      + '</p>'
+      + '<label class="rk-ask"><input type="checkbox" id="restart-skip"><span>以后直接开始，不再问</span></label>'
+      + '<p class="hint" style="margin:8px 0 0;font-size:12px">想恢复询问：排版设置 → 更多 → 从头读前确认</p>',
+    foot: '<button class="btn btn--ghost" data-act="restart-cancel">取消</button>'
+      + '<button class="btn ' + (all ? 'btn--danger' : 'btn--ink') + '" data-act="restart-ok">'
+      + (all ? '清掉，从头开始' : '从头读') + '</button>',
+    onClose: () => { if (!decided && onCancel) { decided = true; onCancel(); } },
+  });
+  const skip = $('#restart-skip', $('#modal-body'));
+  const cancel = $('[data-act="restart-cancel"]', $('#modal-foot'));
+  const ok = $('[data-act="restart-ok"]', $('#modal-foot'));
+  if (cancel) cancel.onclick = () => { decided = true; Modal.close(); if (onCancel) onCancel(); };
+  if (ok) ok.onclick = () => {
+    decided = true;
+    if (skip && skip.checked && s.askRestart !== false) { s.askRestart = false; Store.schedule(); }
+    Modal.close(); onOk();
+  };
+}
+
 /* ===================== 阅读器 ===================== */
 /* _range 是全文件复用的同一个 Range：造 Range 很贵，而滚动回调里每秒可能要用几十次 */
 const _range = document.createRange();
@@ -1576,7 +1613,7 @@ const Reader = {
         <div class="set-row"><button class="btn btn--sm" id="tts-now">${ic('play')} 从当前位置朗读</button></div></div>
       <div class="set-group"><h4>${ic('ff')} 自动翻页</h4>${slider('auto', '间隔', 2, 60, 1, s.autoSec, (v) => v, ' 秒')}<div class="set-row"><button class="btn btn--sm" id="auto-now">${ic('play')} 开始自动翻页</button></div></div>
       <div class="set-group"><h4>${ic('timer')} 定时暂停</h4>${seg('sleep', [0, 10, 20, 30, 45, 60].map((m) => ({ v: m, n: m ? m + ' 分钟' : '关闭' })), R.sleepTimer ? -1 : 0)}${R.sleepTimer ? '<div class="panel-tip">定时已开启，到点会自动停下。</div>' : ''}</div>
-      <div class="set-group"><h4>更多</h4><div class="set-row" style="flex-wrap:wrap;gap:8px"><button class="btn btn--sm" data-m="fs">${ic('maximize')} 全屏</button><button class="btn btn--sm" data-m="keys">${ic('keyboard')} 快捷键</button><button class="btn btn--sm" data-m="rules">${ic('filter')} 过滤规则</button><button class="btn btn--sm" data-m="detail">${ic('info')} 详情</button><button class="btn btn--sm" data-m="done">${ic('check')} 标为读完</button><button class="btn btn--sm" data-m="reset">${ic('refresh')} 恢复默认排版</button><button class="btn btn--sm btn--danger" data-m="clear">${ic('rotate')} 从头读</button></div></div>
+      <div class="set-group"><h4>更多</h4><div class="set-row" style="flex-wrap:wrap;gap:8px"><button class="btn btn--sm" data-m="fs">${ic('maximize')} 全屏</button><button class="btn btn--sm" data-m="keys">${ic('keyboard')} 快捷键</button><button class="btn btn--sm" data-m="rules">${ic('filter')} 过滤规则</button><button class="btn btn--sm" data-m="detail">${ic('info')} 详情</button><button class="btn btn--sm" data-m="done">${ic('check')} 标为读完</button><button class="btn btn--sm" data-m="reset">${ic('refresh')} 恢复默认排版</button><button class="btn btn--sm btn--danger" data-m="clear">${ic('rotate')} 从头读</button></div>${toggle('ask-restart', '从头读前确认', s.askRestart !== false, '关掉后点「从头读」直接开始，不再弹窗；弹窗里勾过「不再问」也会把它关掉')}</div>
       <div class="set-group"><h4>${ic('copy')} 配置码</h4>
         <div class="set-row" style="gap:8px"><input class="field" id="cfg-code" spellcheck="false" autocomplete="off" autocapitalize="off" value="${codeOf(s)}" aria-label="当前排版配置码" style="flex:1;min-width:0;height:32px;font-family:ui-monospace,Consolas,'Courier New',monospace;font-size:12px;letter-spacing:.06em;text-align:center"><button class="btn btn--sm" id="cfg-copy">${ic('copy')} 复制</button><button class="btn btn--sm" id="cfg-apply">${ic('check')} 覆盖</button></div>
         <div class="panel-tip">这串码记着当前排版，纸色和背景图透明度 / 饱和度也在里面（图本身带不走）。粘到别处点「覆盖」就套用；改任何设置，码会自己变。</div></div>`;
@@ -1666,6 +1703,7 @@ const Reader = {
       R.applySettingChange(true); R.renderSettings();
     });
     bindToggle('bookCss', (on) => { s.bookCss = on; applyBookCss(); R.applySettingChange(true); });
+    bindToggle('ask-restart', (on) => { s.askRestart = on; Store.schedule(); });
     bindToggle('rule', (on) => { s.rule = on; applyRule(); R.renderSettings(); Store.schedule(); });
     bindSeg('ruleStyle', (v) => { s.ruleStyle = v; applyRule(); R.renderSettings(); Store.schedule(); });
     bindSlider('ruleW', (v) => { s.ruleW = v; applyRule(); Store.schedule(); });
@@ -1678,7 +1716,7 @@ const Reader = {
     sel.addEventListener('change', () => { s.ttsVoice = sel.value; Store.schedule(); if (R.tts.active) R.startTTS(); });
     $('#tts-now').onclick = () => { if (R.tts.active) R.stopTTS(); else R.startTTS(); };
     $('#auto-now').onclick = () => { if (R.autoTimer) R.stopAuto(); else R.startAuto(); };
-    $$('[data-m]', body).forEach((b) => b.addEventListener('click', () => { const m = b.dataset.m; if (m === 'fs') R.toggleFs(); else if (m === 'keys') R.showKeys(); else if (m === 'rules') { openRules(R.book); } else if (m === 'detail') showDetail(R.book); else if (m === 'done') { R.markFinished(); Store.schedule(); R.updateUI(); Toast.show('已标为读完'); } else if (m === 'reset') { R.confirmResetLayout(); } else if (m === 'clear') { delete S.cfg.books[R.book.id]; R.loadChapter(0, 0); Toast.show('已从头开始'); } }));
+    $$('[data-m]', body).forEach((b) => b.addEventListener('click', () => { const m = b.dataset.m; if (m === 'fs') R.toggleFs(); else if (m === 'keys') R.showKeys(); else if (m === 'rules') { openRules(R.book); } else if (m === 'detail') showDetail(R.book); else if (m === 'done') { R.markFinished(); Store.schedule(); R.updateUI(); Toast.show('已标为读完'); } else if (m === 'reset') { R.confirmResetLayout(); } else if (m === 'clear') { confirmRestart(R.book, 'all', () => { delete S.cfg.books[R.book.id]; R.loadChapter(0, 0); Toast.show('已从头开始'); }, $('#reader').dataset.theme); } }));
   },
   applySettingChange(relayout) {
     applySettings(); Store.schedule();
@@ -1752,7 +1790,7 @@ const Reader = {
       { label: '书籍详情', icon: 'info', onClick: () => showDetail(R.book) },
       '-',
       { label: '标记为读完', icon: 'check', onClick: () => { R.markFinished(); Store.schedule(); R.updateUI(); Toast.show('已标为读完'); } },
-      { label: '从头重读', icon: 'rotate', onClick: () => { delete S.cfg.books[R.book.id]; R.loadChapter(0, 0); } },
+      { label: '从头重读', icon: 'rotate', onClick: () => confirmRestart(R.book, 'all', () => { delete S.cfg.books[R.book.id]; R.loadChapter(0, 0); }, rd) },
       { label: '返回书架', icon: 'arrow-left', key: 'Esc', onClick: () => R.close() },
     ], { rd });
   },

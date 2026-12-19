@@ -548,6 +548,9 @@ html[data-mode="dark"] .layer-backdrop { background: rgb(0 0 0 / .55); }
 .modal-body { padding: 4px 20px 20px; overflow-y: auto; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 20px 18px; border-top: 1px solid var(--line); }
 .modal p { margin: 0 0 10px; color: var(--ink-2); }
+/* 「从头读」确认条：整行可点，勾选框用主题强调色，别让它裸着出现 */
+.rk-ask { display: flex; align-items: center; gap: 9px; margin-top: 12px; font-size: 13.5px; color: var(--ink-2); cursor: pointer; user-select: none; }
+.rk-ask input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--accent); }
 .modal h4 { margin: 18px 0 8px; font-size: 13px; color: var(--muted); letter-spacing: .06em; font-weight: 500; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; font-size: 14px; }
 .kv dt { color: var(--muted); }
@@ -2794,7 +2797,7 @@ html.glass-refract:not([data-skin="mono"]) .rd-bar--bottom {
   <footer class="site-foot" id="site-foot">
     <span class="sf-lead">单文件本地阅读器 · 支持 EPUB / TXT · 运行时不联网</span>
     <span class="sf-lead-sm">单文件 · 离线</span>
-    <span class="sf-ver" data-ver>v2.29.5</span>
+    <span class="sf-ver" data-ver>v2.30.0</span>
   </footer>
 </div>
 
@@ -3513,7 +3516,7 @@ const IDENT_SHOW = { seal: '印章字', text: '名称与副标题', stats: '头�
 /* ---------- 版本：只有内置常量这一个来源 ---------- */
 const REPO = 'ruoqun/zhiye';                     // 纸页自己的仓库（fork 自纸湖，但这里是它的家）
 const REPO_URL = 'https://github.com/' + REPO;
-const APP_VER = '2.29.5';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
+const APP_VER = '2.30.0';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
 const verText = () => 'v' + APP_VER;
 /* 界面上的 [data-ver] 全是纯文本（页脚一个 span、设置里一个按钮），不指向任何外部地址。
    以前这里会把版本号链到上游仓库的 releases —— 纸页是本地 fork，点下去却在别人的项目里，
@@ -3554,7 +3557,7 @@ const DEFAULT_MODE = (() => {
      hidden   用户移出书架的书（文件还在原处，只是不显示） */
 const DEFAULTS = {
   version: 1, app: '纸页', identity: { ...IDENTITY_DEFAULTS },
-  settings: { bookCss: true, theme: 'paper', font: 'serif', size: 18, lh: 1.9, ls: 0, pp: 0.9, margin: 2, mode: DEFAULT_MODE, anim: 'slide', ttsRate: 1, autoSec: 8, wheel: true, tapZone: true, autoTheme: true, glass: false, twoCol: false, rule: false, ruleStyle: 'solid', ruleW: 1, ruleDash: 6, ruleGap: 6, ruleAlpha: 0.18, ruleOff: -6, ruleOffVer: 2, textAlpha: 100, bgId: '', bgAlpha: 0.35, bgSat: 100, bgRot: 0, bgBlur: 0, rot: 0, indent: 2, vtext: 0, weight: 400, forceWeight: true },
+  settings: { bookCss: true, theme: 'paper', font: 'serif', size: 18, lh: 1.9, ls: 0, pp: 0.9, margin: 2, mode: DEFAULT_MODE, anim: 'slide', ttsRate: 1, autoSec: 8, wheel: true, tapZone: true, autoTheme: true, glass: false, twoCol: false, rule: false, ruleStyle: 'solid', ruleW: 1, ruleDash: 6, ruleGap: 6, ruleAlpha: 0.18, ruleOff: -6, ruleOffVer: 2, textAlpha: 100, bgId: '', bgAlpha: 0.35, bgSat: 100, bgRot: 0, bgBlur: 0, rot: 0, indent: 2, vtext: 0, weight: 400, forceWeight: true, askRestart: true },
   shelf: { view: 'grid', sort: 'recent', filter: 'all', scope: 'all', theme: 'auto', skin: 'paper', mode: 'book', perPage: 200, titleStrip: '【】「」《》', fullWidth: false },
   collections: [],
   tags: [],
@@ -4190,6 +4193,8 @@ const Stats = {
 };
 /* 更新日志：设置里点版本号弹这一段。发新版时在最前面加一条就行 */
 const CHANGELOG = [
+  ['2.30.0', '从头读会先问一句', '书架、详情、阅读器三个入口点「从头读」都先确认一次；第一次可以勾「以后直接开始，不再问」，想改回来在排版设置 → 更多'],
+  ['2.29.6', '自检认得出大写的 eval 白名单', '查安全策略里有没有开 eval 时改成不分大小写：浏览器按 ASCII 不区分大小写认关键字，「UNSAFE-EVAL」一样生效'],
   ['2.29.5', '分块的旧代码清掉了', 'Worker 里那套早就不用的分块装载分支连注释一起删掉；自检多两条，专门盯安全策略是不是真挂在页面头上、blob 通道有没有被改窄'],
   ['2.29.4', '更新日志不再是一篇长文', '版本弹窗默认只列最近 10 条、每条一句话，其余点「更早的 76 个」展开；说明里不再堆函数名、断言数与像素值'],
   ['2.29.3', '收藏的心会填满', '收藏后心形从空心变实心，不再只靠底色深浅区分'],
@@ -7749,7 +7754,7 @@ function bookMenu(b, anchor) {
     { label: '导出笔记…', icon: 'note', onClick: () => exportNotes(b) },
     { label: c.favorite ? '取消收藏' : '收藏', icon: 'heart', onClick: () => { const cc = bookCfg(b.id); cc.favorite = !cc.favorite; Store.schedule(); renderShelf(); } },
     { label: bookState(b) === 'done' ? '标为未读' : '标为已读完', icon: 'check', onClick: () => { const cc = bookCfg(b.id); cc.finished = bookState(b) !== 'done'; if (cc.finished) cc.percent = 1; else { cc.percent = 0; cc.progress = null; } Store.schedule(); renderShelf(); } },
-    { label: '从头开始读', icon: 'rotate', onClick: () => { const cc = bookCfg(b.id); cc.progress = null; cc.percent = 0; cc.finished = false; Store.schedule(); Reader.open(b, { c: 0, o: 0 }); } },
+    { label: '从头开始读', icon: 'rotate', onClick: () => confirmRestart(b, 'progress', () => { const cc = bookCfg(b.id); cc.progress = null; cc.percent = 0; cc.finished = false; Store.schedule(); Reader.open(b, { c: 0, o: 0 }); }) },
     '-',
     { label: '清除本书进度', icon: 'trash', danger: true, onClick: () => { delete S.cfg.books[b.id]; S.cfg.lastBook === b.id && (S.cfg.lastBook = null); Store.schedule(); renderShelf(); Toast.show('已清除「' + b.title + '」的进度'); } },
     ...(b.file && S.srcs.some((s) => s.kind === 'files') ? [{ label: '移出书架', icon: 'x', danger: true, onClick: () => { for (const s of S.srcs) if (s.kind === 'files' && s.files) { s.files = s.files.filter((f) => s.prefix + 'file:' + f.name !== b.id); s.name = (MOBILE ? '导入的 ' : '拖入的 ') + s.files.length + ' 个文件'; } syncPrimary(); saveSrcs(); delete S.cfg.books[b.id]; Store.schedule(); scan(); } }] : []),
@@ -7952,7 +7957,8 @@ function showDetail(b) {
   const body = $('#modal-body'), foot = $('#modal-foot');
   const act = (name, fn) => $$(`[data-act="${name}"]`, $('#modal')).forEach((x) => (x.onclick = () => fn(x)));
   act('read', () => { Modal.close(); Reader.open(b, c.progress || { c: 0, o: 0 }); });
-  act('start', () => { Modal.close(); Reader.open(b, { c: 0, o: 0 }); });
+  /* 点「从头读」先问一句：取消就退回详情，别让人以为窗是自己关的 */
+  act('start', () => confirmRestart(b, 'progress', () => { Modal.close(); Reader.open(b, { c: 0, o: 0 }); }, null, () => showDetail(b)));
   act('fav', (x) => { c.favorite = !c.favorite; Store.schedule(); x.className = 'btn ' + (c.favorite ? 'btn--accent' : ''); x.innerHTML = `${ic('heart')} ${c.favorite ? '已收藏' : '收藏'}`; renderShelf(); });
   act('clear', () => { delete S.cfg.books[b.id]; Store.schedule(); Modal.close(); renderShelf(); Toast.show('已清除进度'); });
   act('tag', () => { Modal.close(); openTagDialog(b); });
@@ -8993,6 +8999,43 @@ function syncBottomPad() {
   el.style.setProperty('--rd-bbh', bbh + 'px');
   const pb = (bbh ? bbh + b : b + 16) + 'px';
   if (el.style.getPropertyValue('--rd-pb') !== pb) el.style.setProperty('--rd-pb', pb);
+}
+
+/* 「从头读」会盖掉当前进度，所以要点两下才动。四个入口的代价不一样，文案分开写：
+   how='progress' 只把进度归零，书签、标签、笔记都还在；
+   how='all'      连整本书的配置一起删（书签、标签、收藏、分章规则全没）。
+   勾了「以后直接开始，不再问」就把 settings.askRestart 置 false，恢复开关在 排版设置 → 更多。
+   老配置里没有这个字段，一律当「要问」（askRestart !== false），不能因为缺字段就静默放行。
+   onCancel 只在「没做决定就关掉」时触发（取消按钮、Esc、点遮罩），
+   确认后自己调 Modal.close() 也会走到 onClose，用 decided 挡一下，别把取消回调也放出来。 */
+function confirmRestart(book, how, onOk, rd, onCancel) {
+  const s = S.cfg.settings;
+  if (s.askRestart === false) { onOk(); return; }
+  const all = how === 'all';
+  let decided = false;
+  Modal.show({
+    title: all ? '从头重读' : '从头读', small: true, rd: rd || null,
+    body: '<p class="hint" style="line-height:1.7">'
+      + (all
+        ? '这本书的<b>进度、书签、标签、收藏、分章规则</b>会一起清掉，回到第一页。清完没法撤回。'
+        : '会回到第一页重新开始，<b>当前进度会被覆盖</b>；书签、标签和笔记都还在。')
+      + '</p>'
+      + '<label class="rk-ask"><input type="checkbox" id="restart-skip"><span>以后直接开始，不再问</span></label>'
+      + '<p class="hint" style="margin:8px 0 0;font-size:12px">想恢复询问：排版设置 → 更多 → 从头读前确认</p>',
+    foot: '<button class="btn btn--ghost" data-act="restart-cancel">取消</button>'
+      + '<button class="btn ' + (all ? 'btn--danger' : 'btn--ink') + '" data-act="restart-ok">'
+      + (all ? '清掉，从头开始' : '从头读') + '</button>',
+    onClose: () => { if (!decided && onCancel) { decided = true; onCancel(); } },
+  });
+  const skip = $('#restart-skip', $('#modal-body'));
+  const cancel = $('[data-act="restart-cancel"]', $('#modal-foot'));
+  const ok = $('[data-act="restart-ok"]', $('#modal-foot'));
+  if (cancel) cancel.onclick = () => { decided = true; Modal.close(); if (onCancel) onCancel(); };
+  if (ok) ok.onclick = () => {
+    decided = true;
+    if (skip && skip.checked && s.askRestart !== false) { s.askRestart = false; Store.schedule(); }
+    Modal.close(); onOk();
+  };
 }
 
 /* ===================== 阅读器 ===================== */
@@ -10573,7 +10616,7 @@ const Reader = {
         <div class="set-row"><button class="btn btn--sm" id="tts-now">${ic('play')} 从当前位置朗读</button></div></div>
       <div class="set-group"><h4>${ic('ff')} 自动翻页</h4>${slider('auto', '间隔', 2, 60, 1, s.autoSec, (v) => v, ' 秒')}<div class="set-row"><button class="btn btn--sm" id="auto-now">${ic('play')} 开始自动翻页</button></div></div>
       <div class="set-group"><h4>${ic('timer')} 定时暂停</h4>${seg('sleep', [0, 10, 20, 30, 45, 60].map((m) => ({ v: m, n: m ? m + ' 分钟' : '关闭' })), R.sleepTimer ? -1 : 0)}${R.sleepTimer ? '<div class="panel-tip">定时已开启，到点会自动停下。</div>' : ''}</div>
-      <div class="set-group"><h4>更多</h4><div class="set-row" style="flex-wrap:wrap;gap:8px"><button class="btn btn--sm" data-m="fs">${ic('maximize')} 全屏</button><button class="btn btn--sm" data-m="keys">${ic('keyboard')} 快捷键</button><button class="btn btn--sm" data-m="rules">${ic('filter')} 过滤规则</button><button class="btn btn--sm" data-m="detail">${ic('info')} 详情</button><button class="btn btn--sm" data-m="done">${ic('check')} 标为读完</button><button class="btn btn--sm" data-m="reset">${ic('refresh')} 恢复默认排版</button><button class="btn btn--sm btn--danger" data-m="clear">${ic('rotate')} 从头读</button></div></div>
+      <div class="set-group"><h4>更多</h4><div class="set-row" style="flex-wrap:wrap;gap:8px"><button class="btn btn--sm" data-m="fs">${ic('maximize')} 全屏</button><button class="btn btn--sm" data-m="keys">${ic('keyboard')} 快捷键</button><button class="btn btn--sm" data-m="rules">${ic('filter')} 过滤规则</button><button class="btn btn--sm" data-m="detail">${ic('info')} 详情</button><button class="btn btn--sm" data-m="done">${ic('check')} 标为读完</button><button class="btn btn--sm" data-m="reset">${ic('refresh')} 恢复默认排版</button><button class="btn btn--sm btn--danger" data-m="clear">${ic('rotate')} 从头读</button></div>${toggle('ask-restart', '从头读前确认', s.askRestart !== false, '关掉后点「从头读」直接开始，不再弹窗；弹窗里勾过「不再问」也会把它关掉')}</div>
       <div class="set-group"><h4>${ic('copy')} 配置码</h4>
         <div class="set-row" style="gap:8px"><input class="field" id="cfg-code" spellcheck="false" autocomplete="off" autocapitalize="off" value="${codeOf(s)}" aria-label="当前排版配置码" style="flex:1;min-width:0;height:32px;font-family:ui-monospace,Consolas,'Courier New',monospace;font-size:12px;letter-spacing:.06em;text-align:center"><button class="btn btn--sm" id="cfg-copy">${ic('copy')} 复制</button><button class="btn btn--sm" id="cfg-apply">${ic('check')} 覆盖</button></div>
         <div class="panel-tip">这串码记着当前排版，纸色和背景图透明度 / 饱和度也在里面（图本身带不走）。粘到别处点「覆盖」就套用；改任何设置，码会自己变。</div></div>`;
@@ -10663,6 +10706,7 @@ const Reader = {
       R.applySettingChange(true); R.renderSettings();
     });
     bindToggle('bookCss', (on) => { s.bookCss = on; applyBookCss(); R.applySettingChange(true); });
+    bindToggle('ask-restart', (on) => { s.askRestart = on; Store.schedule(); });
     bindToggle('rule', (on) => { s.rule = on; applyRule(); R.renderSettings(); Store.schedule(); });
     bindSeg('ruleStyle', (v) => { s.ruleStyle = v; applyRule(); R.renderSettings(); Store.schedule(); });
     bindSlider('ruleW', (v) => { s.ruleW = v; applyRule(); Store.schedule(); });
@@ -10675,7 +10719,7 @@ const Reader = {
     sel.addEventListener('change', () => { s.ttsVoice = sel.value; Store.schedule(); if (R.tts.active) R.startTTS(); });
     $('#tts-now').onclick = () => { if (R.tts.active) R.stopTTS(); else R.startTTS(); };
     $('#auto-now').onclick = () => { if (R.autoTimer) R.stopAuto(); else R.startAuto(); };
-    $$('[data-m]', body).forEach((b) => b.addEventListener('click', () => { const m = b.dataset.m; if (m === 'fs') R.toggleFs(); else if (m === 'keys') R.showKeys(); else if (m === 'rules') { openRules(R.book); } else if (m === 'detail') showDetail(R.book); else if (m === 'done') { R.markFinished(); Store.schedule(); R.updateUI(); Toast.show('已标为读完'); } else if (m === 'reset') { R.confirmResetLayout(); } else if (m === 'clear') { delete S.cfg.books[R.book.id]; R.loadChapter(0, 0); Toast.show('已从头开始'); } }));
+    $$('[data-m]', body).forEach((b) => b.addEventListener('click', () => { const m = b.dataset.m; if (m === 'fs') R.toggleFs(); else if (m === 'keys') R.showKeys(); else if (m === 'rules') { openRules(R.book); } else if (m === 'detail') showDetail(R.book); else if (m === 'done') { R.markFinished(); Store.schedule(); R.updateUI(); Toast.show('已标为读完'); } else if (m === 'reset') { R.confirmResetLayout(); } else if (m === 'clear') { confirmRestart(R.book, 'all', () => { delete S.cfg.books[R.book.id]; R.loadChapter(0, 0); Toast.show('已从头开始'); }, $('#reader').dataset.theme); } }));
   },
   applySettingChange(relayout) {
     applySettings(); Store.schedule();
@@ -10749,7 +10793,7 @@ const Reader = {
       { label: '书籍详情', icon: 'info', onClick: () => showDetail(R.book) },
       '-',
       { label: '标记为读完', icon: 'check', onClick: () => { R.markFinished(); Store.schedule(); R.updateUI(); Toast.show('已标为读完'); } },
-      { label: '从头重读', icon: 'rotate', onClick: () => { delete S.cfg.books[R.book.id]; R.loadChapter(0, 0); } },
+      { label: '从头重读', icon: 'rotate', onClick: () => confirmRestart(R.book, 'all', () => { delete S.cfg.books[R.book.id]; R.loadChapter(0, 0); }, rd) },
       { label: '返回书架', icon: 'arrow-left', key: 'Esc', onClick: () => R.close() },
     ], { rd });
   },
@@ -11435,6 +11479,8 @@ const SelfTest = {
     try {
       T.ok('版本：verText 就是内置常量', verText() === 'v' + APP_VER, verText());
       T.ok('版本：没有 verHref 这个函数', typeof verHref === 'undefined', typeof verHref);
+      /* 影响对话流畅度的默认值：缺失时会退回「一直问」是安全的，退回「一直不问」就不是了 */
+      T.ok('设置：从头读确认默认开着', DEFAULTS.settings.askRestart === true);
       T.ok('能力：CAP 形状正确', typeof CAP.ok === 'boolean' && Array.isArray(CAP.miss));
       T.ok('能力：ok 与 miss 自洽', CAP.ok === (CAP.miss.length === 0), CAP.miss.join('/'));
       T.ok('仓库：是纸页自己的，不是上游', REPO === 'ruoqun/zhiye' && /^https:\/\/github\.com\/ruoqun\/zhiye$/.test(REPO_URL), REPO);
@@ -11464,9 +11510,17 @@ const SelfTest = {
           if (i < 0) dir[t.toLowerCase()] = '';       /* 'none' 这类只有名字的指令，值为空串 */
           else dir[t.slice(0, i).toLowerCase()] = t.slice(i + 1).trim();
         });
+        /* eval 这一项扫的是整串而不是某条指令：它是值不是指令名，可能挂在 script-src 或
+           default-src 上。字形一律转小写再找——CSP 的关键字匹配按 ASCII 不区分大小写，
+           'UNSAFE-EVAL' 在浏览器里照样生效，区分大小写地找就等于放过它。
+           dir['unsafe-eval'] 那条只在把关键字误写成独立指令（无值）时才命中，
+           正常语法里它恒为空，留着是给这种拼歪的情况兜底。 */
+        const low = src.toLowerCase();
         T.ok('CSP：blob 通道完整且没放 eval',
-          dir['connect-src'] === 'blob:' && dir['worker-src'] === 'blob:' && !dir['unsafe-eval'] && src.indexOf('unsafe-eval') < 0,
-          'connect-src=' + JSON.stringify(dir['connect-src']) + ' worker-src=' + JSON.stringify(dir['worker-src']));
+          dir['connect-src'] === 'blob:' && dir['worker-src'] === 'blob:'
+          && !dir['unsafe-eval'] && low.indexOf('unsafe-eval') < 0,
+          'connect-src=' + JSON.stringify(dir['connect-src']) + ' worker-src=' + JSON.stringify(dir['worker-src'])
+          + (low.indexOf('unsafe-eval') >= 0 ? ' · 但出现了 unsafe-eval' : ''));
       }
     } catch (e) { T.ok('CSP 策略形状', false, e.message); }
 

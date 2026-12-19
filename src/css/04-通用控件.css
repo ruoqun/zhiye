@@ -209,6 +209,9 @@ html[data-mode="dark"] .layer-backdrop { background: rgb(0 0 0 / .55); }
 .modal-body { padding: 4px 20px 20px; overflow-y: auto; }
 .modal-foot { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 20px 18px; border-top: 1px solid var(--line); }
 .modal p { margin: 0 0 10px; color: var(--ink-2); }
+/* 「从头读」确认条：整行可点，勾选框用主题强调色，别让它裸着出现 */
+.rk-ask { display: flex; align-items: center; gap: 9px; margin-top: 12px; font-size: 13.5px; color: var(--ink-2); cursor: pointer; user-select: none; }
+.rk-ask input { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--accent); }
 .modal h4 { margin: 18px 0 8px; font-size: 13px; color: var(--muted); letter-spacing: .06em; font-weight: 500; }
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; font-size: 14px; }
 .kv dt { color: var(--muted); }
