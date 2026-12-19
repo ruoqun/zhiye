@@ -98,6 +98,15 @@ const Reader = {
     R.statOff = null; R.lastAct = Date.now(); Stats.open(book.id);
     await R.loadChapter(pos && Number.isFinite(pos.c) ? pos.c : 0, pos && pos.o || 0, { instant: true });
     Store.schedule();
+    /* 压缩包里丢了节：不再让人对着一本只有目录的书猜。
+       说清缺了几节、为什么，比「打不开」和「看着像空的」都更有用 */
+    {
+      const dd = R.data();
+      const dg = dd && dd.epub && dd.epub.diag;
+      if (dg && dg.lost) {
+        Toast.show(`「${dispTitle(book.title)}」有 ${dg.lost} 节正文读不出来（压缩包结构问题），目录里仍会列出`, { icon: 'info', dur: 5600 });
+      }
+    }
     /* 闲着也是闲着：把正文悄悄递给检索 Worker，等真的按 Ctrl+F 时它已经准备好了。
        放在 1.2 秒后，先让开章、排版、首屏渲染这些更急的事做完；
        失败就当没这回事，检索时会自己降级回主线程 */

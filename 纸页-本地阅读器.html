@@ -2797,7 +2797,7 @@ html.glass-refract:not([data-skin="mono"]) .rd-bar--bottom {
   <footer class="site-foot" id="site-foot">
     <span class="sf-lead">单文件本地阅读器 · 支持 EPUB / TXT · 运行时不联网</span>
     <span class="sf-lead-sm">单文件 · 离线</span>
-    <span class="sf-ver" data-ver>v2.30.4</span>
+    <span class="sf-ver" data-ver>v2.30.5</span>
   </footer>
 </div>
 
@@ -3516,7 +3516,7 @@ const IDENT_SHOW = { seal: '印章字', text: '名称与副标题', stats: '头�
 /* ---------- 版本：只有内置常量这一个来源 ---------- */
 const REPO = 'ruoqun/zhiye';                     // 纸页自己的仓库（fork 自纸湖，但这里是它的家）
 const REPO_URL = 'https://github.com/' + REPO;
-const APP_VER = '2.30.4';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
+const APP_VER = '2.30.5';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
 const verText = () => 'v' + APP_VER;
 /* 界面上的 [data-ver] 全是纯文本（页脚一个 span、设置里一个按钮），不指向任何外部地址。
    以前这里会把版本号链到上游仓库的 releases —— 纸页是本地 fork，点下去却在别人的项目里，
@@ -4193,6 +4193,7 @@ const Stats = {
 };
 /* 更新日志：设置里点版本号弹这一段。发新版时在最前面加一条就行 */
 const CHANGELOG = [
+  ['2.30.5', '目录齐、正文却只有开头', '压缩包自带的条目清单残缺时，正文只认得开头几节、字数也少一大截；现在不拿清单上的条目数当边界，中间坏一条也只丢那一条'],
   ['2.30.4', '导入的书移出前也问一句', '导入的 txt 或 epub 移出书架会把进度、书签、标签一起删，也没有「放回」；现在先说清再动。目录来源那条只记一笔、设置里能放回，不拦'],
   ['2.30.3', '移除来源前先问一句', '设置 → 书架来源里那个「移除」以前一点就连带整批书消失，现在先说清会没几本；点错了取消，还留在来源列表里'],
   ['2.30.2', '两个入口各写一遍，写歪了', '清除进度之后从详情点收藏，按钮变成「已收藏」但其实没存；详情页清进度也没把「接着读」指的那本一起清掉'],
@@ -4563,28 +4564,67 @@ function crc32(u8) { let crc = 0xffffffff; for (let i = 0; i < u8.length; i++) c
    所以 method 8 之外（比如 bzip2 / 加密）会直接给出可读的错误，而不是半个空书架。
    只读「目录区 + 按需解压条目」：一本 300 章的书不会在打开时把整包解进内存 */
 class ZipBox {
-  constructor(buf) { this.u8 = new Uint8Array(buf); this.dv = new DataView(buf); this.ents = new Map(); this.urls = []; this.scan(); }
+  constructor(buf) {
+    this.u8 = new Uint8Array(buf); this.dv = new DataView(buf); this.ents = new Map(); this.urls = [];
+    /* 结构诊断：条目数、实际走到的条数、跳过几处坏记录、补扫本地头补上几条。
+       平时没人看，出问题时它就是「为什么这本书只有目录」的答案 */
+    this.diag = { bytes: buf.byteLength, n: 0, walked: 0, gaps: 0, zip64: false, localScan: 0 };
+    this.localScan = null;
+    this.scan();
+  }
+  /* 在 [from,to) 里找首个签名为 sig 的位置。逐字节 getUint32 在 GB 级包上太慢，
+     先用 TypedArray.indexOf 跳到首字节可能出现的地方，再验完整 4 字节 */
+  findSig(sig, from, to) {
+    const u8 = this.u8, dv = this.dv, b0 = sig & 0xff;
+    let i = from < 0 ? 0 : from;
+    const end = Math.min(to, u8.length);
+    while (i + 4 <= end) {
+      i = u8.indexOf(b0, i);
+      if (i < 0 || i + 4 > end) return -1;
+      if (dv.getUint32(i, true) === sig) return i;
+      i++;
+    }
+    return -1;
+  }
   scan() {
-    const u8 = this.u8, dv = this.dv, len = u8.length;
+    const u8 = this.u8, dv = this.dv, len = u8.length, d = this.diag;
     let eocd = -1;
     for (let i = len - 22; i >= Math.max(0, len - 66000); i--) { if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; } }
     if (eocd < 0) throw new Error('不是有效的 EPUB（压缩包结构损坏）');
-    let n = dv.getUint16(eocd + 10, true), cdOff = dv.getUint32(eocd + 16, true);
-    if (cdOff === 0xffffffff || n === 0xffff) {
-      for (let i = eocd - 20; i >= 0; i--) {
+    let n = dv.getUint16(eocd + 10, true), cdSize = dv.getUint32(eocd + 12, true), cdOff = dv.getUint32(eocd + 16, true);
+    if (cdOff === 0xffffffff || cdSize === 0xffffffff || n === 0xffff) {
+      /* Zip64 EOCD 就贴在 EOCD 前面，规范给的搜索窗口是 65557 字节。
+         以前这里从 eocd-20 一路退到文件开头：一个 1.3 GB、条目数恰好 65535 却没用 Zip64 的包，
+         会在这儿逐字节扫十几亿次，界面直接卡死几十秒。窗口封死，扫不到就当没有 */
+      for (let i = eocd - 20; i >= Math.max(0, eocd - 65557); i--) {
         if (dv.getUint32(i, true) === 0x07064b50) {
           const z = Number(dv.getBigUint64(i + 8, true));
           if (dv.getUint32(z, true) === 0x06064b50) {
             n = Number(dv.getBigUint64(z + 32, true));
+            cdSize = Number(dv.getBigUint64(z + 40, true));
             cdOff = Number(dv.getBigUint64(z + 48, true));
+            d.zip64 = true;
           }
           break;
         }
       }
     }
+    d.n = n;
+    /* 中央目录的边界：有 cdSize 就以它封口，没有就退到整包。
+       遍历途中签名对不上时不收手 —— 中央目录里偶尔有一条坏记录（扩展字段长度写错），
+       一 break 后面全部丢失，表现正是「目录读得到、正文大半读不到」。
+       这里向后找下一个中央目录头，跳过去接着走，跳了几次记进 diag.gaps */
+    const hardEnd = cdSize > 0 && cdSize < 0xffffffff ? Math.min(len, cdOff + cdSize + 8) : len;
     let p = cdOff;
-    for (let k = 0; k < n && p + 46 <= len; k++) {
-      if (dv.getUint32(p, true) !== 0x02014b50) break;
+    let guard = 0;
+    while (p + 46 <= hardEnd && guard++ < 1000000) {
+      if (dv.getUint32(p, true) !== 0x02014b50) {
+        const next = this.findSig(0x02014b50, p + 1, hardEnd);
+        if (next < 0) break;
+        d.gaps++;
+        p = next;
+        continue;
+      }
       const method = dv.getUint16(p + 10, true);
       let csize = dv.getUint32(p + 20, true), usize = dv.getUint32(p + 24, true);
       const nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true);
@@ -4606,16 +4646,51 @@ class ZipBox {
       this.ents.set(raw.replace(/^\/+/, '').toLowerCase(), { name: raw, method, csize, usize, lo });
       p += 46 + nl + el + cl;
     }
+    d.walked = this.ents.size;
     if (!this.ents.size) throw new Error('压缩包里没有文件');
+  }
+  /* 中央目录靠不住时的兜底：从头扫本地文件头，把缺的条目补进 ents。
+     EOCD 里的条目数是 uint16，超过 65535 却没写 Zip64 的包会被截断成一个假数
+     （70000 条读成 4464 条）——中央目录只走了一小段，spine 里的正文自然大半找不到。
+     1.3 GB 顺序扫一遍几百毫秒，只在对不上时做一次，正常书永远走不到这里 */
+  rebuildFromLocal() {
+    if (this.localScan) return this.localScan;
+    const u8 = this.u8, dv = this.dv, len = u8.length, d = this.diag;
+    let added = 0, skipped = 0, i = 0;
+    while (i + 30 <= len) {
+      i = u8.indexOf(0x50, i);
+      if (i < 0 || i + 30 > len) break;
+      if (dv.getUint32(i, true) === 0x04034b50) {
+        const method = dv.getUint16(i + 8, true);
+        const csize = dv.getUint32(i + 18, true), usize = dv.getUint32(i + 22, true);
+        const nl = dv.getUint16(i + 26, true), el = dv.getUint16(i + 28, true);
+        /* csize 为 0 说明大小写在数据后面的 descriptor 里，这里没法算，跳过 */
+        if (csize > 0 && i + 30 + nl <= len && i + 30 + nl + el + csize <= len) {
+          const raw = new TextDecoder('utf-8').decode(u8.subarray(i + 30, i + 30 + nl));
+          const key = raw.replace(/^\/+/, '').toLowerCase();
+          if (key && !this.ents.has(key)) {
+            this.ents.set(key, { name: raw, method, csize, usize, lo: i, fromLocal: true });
+            added++;
+          }
+        } else skipped++;
+      }
+      i++;
+    }
+    this.localScan = { added, skipped };
+    d.localScan = added;
+    return this.localScan;
   }
   has(name) { return this.ents.has(String(name).replace(/^\/+/, '').toLowerCase()); }
   async read(name) {
     const e = this.ents.get(String(name).replace(/^\/+/, '').toLowerCase());
     if (!e) return null;
     const { dv, u8 } = this;
-    if (dv.getUint32(e.lo, true) !== 0x04034b50) throw new Error('压缩包条目损坏：' + e.name);
+    if (e.lo + 30 > u8.length || dv.getUint32(e.lo, true) !== 0x04034b50) throw new Error('压缩包条目损坏：' + e.name);
     const nl = dv.getUint16(e.lo + 26, true), el = dv.getUint16(e.lo + 28, true);
     const s = e.lo + 30 + nl + el;
+    /* 越界要明说：subarray 会自动截断，截短的数据解压出来是半个文件或者直接失败，
+       但错误发生在几百行之外，看着像「这本书就是没内容」 */
+    if (s + e.csize > u8.length) throw new Error('条目越界（压缩包可能被截断）：' + e.name);
     if (e.method === 0) return u8.slice(s, s + e.usize);
     if (e.method !== 8) throw new Error('不支持的压缩方式：' + e.name);
     if (typeof DecompressionStream !== 'function') throw new Error('这个浏览器不支持解压 EPUB，请换成新版 Chrome / Edge / Safari');
@@ -5326,13 +5401,23 @@ const Epub = {
 
     const chunks = [];
     const coverBlocks = [];   // 封面/扉页那种整节只有一张图的页：不单独成章，图要留住（存 path 备查）
+    /* 读不出来的节：以前这里 `catch (e) { continue; }`，一整本书丢了半本也毫无声息，
+       用户看到的只是「能打开、只有目录、字数偏少」。现在逐条记下来，最后一次性报出去 */
+    const lost = [];
+    let localTried = false;
     for (let i = 0; i < seq.length; i++) {
       /* 取消检查点：关书/换书后在这里掉头，不必等整本解析完 */
       if (sig && sig.aborted) throw abortError();
       const path = seq[i];
+      /* 中央目录里没有这一条：条目数被 uint16 截断、或中间有坏记录被跳过，都会这样。
+         兜一次底 —— 扫本地文件头重建索引，整个解析只做一次，正常书走不到 */
+      if (!box.has(path) && !localTried) {
+        localTried = true;
+        try { box.rebuildFromLocal(); } catch (e) { /* 扫不动就按缺失处理 */ }
+      }
       let html = '';
-      try { html = await box.text(path); } catch (e) { continue; }
-      if (!html) continue;
+      try { html = await box.text(path); } catch (e) { lost.push({ path, why: (e && e.message) || String(e) }); continue; }
+      if (!html) { if (!box.has(path)) lost.push({ path, why: '压缩包里没有这个文件' }); continue; }
       const secBase = path.slice(0, path.lastIndexOf('/') + 1);
       // 本节引用的样式表
       const d = noteDocs.get(path) || new DOMParser().parseFromString(html, 'text/html');
@@ -5422,7 +5507,8 @@ const Epub = {
         else { chunks[i - 1].blocks = chunks[i - 1].blocks.concat(ch.blocks); chunks.splice(i, 1); }
       }
     }
-    if (!chunks.length) throw new Error('这本书里没有可读的正文');
+    if (!chunks.length) throw new Error('这本书里没有可读的正文'
+      + (lost.length ? '：' + lost.length + ' 节的正文一个都没读出来（' + lost[0].why + '）' : ''));
     /* 一个 xhtml 被 h1/h2 切成多段是常事，但那几段往往是**不同的节**（第二节、第三节），
        标题本身已经清楚，不该补「续」。真正需要区分的只有一种：同一个文件里标题一模一样地
        出现好几次（占位页、同名小节）。所以记的是「同名标题的第几次」，不是「第几段」。 */
@@ -5473,6 +5559,13 @@ const Epub = {
       seenToc.add(k);
       tree.push({ ...n, title: t, ci });
     }
+    /* 结构诊断挂在 ex 上：阅读器据此告诉用户「有 N 章读不出来」，
+       而不是让人对着一本只有目录的书猜自己是不是打开方式错了 */
+    ex.diag = {
+      bytes: box.diag.bytes, entries: box.ents.size, n: box.diag.n, walked: box.diag.walked,
+      gaps: box.diag.gaps, zip64: box.diag.zip64, fromLocal: box.diag.localScan,
+      spine: seq.length, lost: lost.length, samples: lost.slice(0, 5),
+    };
     return { title, author, text, chapters, epub: ex, toc: tree, info, landmarks };
   },
 
@@ -9179,6 +9272,15 @@ const Reader = {
     R.statOff = null; R.lastAct = Date.now(); Stats.open(book.id);
     await R.loadChapter(pos && Number.isFinite(pos.c) ? pos.c : 0, pos && pos.o || 0, { instant: true });
     Store.schedule();
+    /* 压缩包里丢了节：不再让人对着一本只有目录的书猜。
+       说清缺了几节、为什么，比「打不开」和「看着像空的」都更有用 */
+    {
+      const dd = R.data();
+      const dg = dd && dd.epub && dd.epub.diag;
+      if (dg && dg.lost) {
+        Toast.show(`「${dispTitle(book.title)}」有 ${dg.lost} 节正文读不出来（压缩包结构问题），目录里仍会列出`, { icon: 'info', dur: 5600 });
+      }
+    }
     /* 闲着也是闲着：把正文悄悄递给检索 Worker，等真的按 Ctrl+F 时它已经准备好了。
        放在 1.2 秒后，先让开章、排版、首屏渲染这些更急的事做完；
        失败就当没这回事，检索时会自己降级回主线程 */
