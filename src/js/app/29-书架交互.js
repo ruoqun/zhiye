@@ -27,6 +27,29 @@ function confirmDo(o) {
   if (no) no.onclick = () => { Modal.close(); if (o.onCancel) o.onCancel(); };
   if (yes) yes.onclick = () => { Modal.close(); o.onOk(); };
 }
+/* 移出「导入的文件」这条，和目录来源那条不是一回事：
+   目录来源只记进 hidden 清单，设置里有「全部放回」，代价小且可逆，所以不拦；
+   这条要从 files 清单里摘掉，同时把这本书的配置一起删 —— 进度、书签、标签都没了，
+   也没有「放回」，要重新导入这个文件才会回到书架。所以这一条要问。
+   lastBook 顺手归零：scan() 里虽然有兜底，但别把正确性押在另一处代码上。 */
+function dropImportedBook(b) {
+  confirmDo({
+    title: '把这本移出书架？',
+    html: `「<b>${esc(dispTitle(b.title))}</b>」是导入的文件，移出时<b>进度、书签、标签会一起删掉</b>，`
+      + '也没有「放回」，要重新导入这个文件才会回到书架。<br>硬盘上的文件一个都不动。',
+    okText: '移出书架',
+    onOk: () => {
+      for (const s of S.srcs) if (s.kind === 'files' && s.files) {
+        s.files = s.files.filter((f) => s.prefix + 'file:' + f.name !== b.id);
+        s.name = (MOBILE ? '导入的 ' : '拖入的 ') + s.files.length + ' 个文件';
+      }
+      syncPrimary(); saveSrcs();
+      delete S.cfg.books[b.id];
+      if (S.cfg.lastBook === b.id) S.cfg.lastBook = null;
+      Store.schedule(); scan();
+    },
+  });
+}
 function toggleFav(b, btn) {
   const c = bookCfg(b.id); c.favorite = !c.favorite; Store.schedule();
   if (c.favorite) likeBurst(btn);
@@ -107,7 +130,7 @@ function bookMenu(b, anchor) {
     { label: '从头开始读', icon: 'rotate', onClick: () => confirmRestart(b, 'progress', () => restartBook(b)) },
     '-',
     { label: '清除本书进度', icon: 'trash', danger: true, onClick: () => { clearBookProgress(b); Toast.show('已清除「' + b.title + '」的进度'); } },
-    ...(b.file && S.srcs.some((s) => s.kind === 'files') ? [{ label: '移出书架', icon: 'x', danger: true, onClick: () => { for (const s of S.srcs) if (s.kind === 'files' && s.files) { s.files = s.files.filter((f) => s.prefix + 'file:' + f.name !== b.id); s.name = (MOBILE ? '导入的 ' : '拖入的 ') + s.files.length + ' 个文件'; } syncPrimary(); saveSrcs(); delete S.cfg.books[b.id]; Store.schedule(); scan(); } }] : []),
+    ...(b.file && S.srcs.some((s) => s.kind === 'files') ? [{ label: '移出书架', icon: 'x', danger: true, onClick: () => dropImportedBook(b) }] : []),
     ...(!b.file && S.srcs.some((s) => s.kind === 'dir') ? [{ label: '移出书架', icon: 'x', danger: true, onClick: () => hideBook(b.id) }] : []),
   ]);
 }

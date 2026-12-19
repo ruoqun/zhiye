@@ -162,6 +162,19 @@ def open_book(pg, index=0, wait=2200):
 
 # ---------------------------------------------------------------- 断言
 
+def until(pg, expr, want, tries=60, gap=100):
+    """轮询到条件成立为止。等 scan() / 重扫这类异步收尾时用它，
+    别用固定 sleep 赌机器快慢 —— 全量跑时机器更忙，同一个 sleep 就不够了。"""
+    for _ in range(tries):
+        try:
+            if pg.evaluate(expr) == want:
+                return True
+        except Exception:
+            pass
+        pg.wait_for_timeout(gap)
+    return False
+
+
 class Checks:
     """一行一条，跑完统一汇总；退出码给 run_all 用。"""
 

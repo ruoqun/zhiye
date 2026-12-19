@@ -2797,7 +2797,7 @@ html.glass-refract:not([data-skin="mono"]) .rd-bar--bottom {
   <footer class="site-foot" id="site-foot">
     <span class="sf-lead">单文件本地阅读器 · 支持 EPUB / TXT · 运行时不联网</span>
     <span class="sf-lead-sm">单文件 · 离线</span>
-    <span class="sf-ver" data-ver>v2.30.3</span>
+    <span class="sf-ver" data-ver>v2.30.4</span>
   </footer>
 </div>
 
@@ -3516,7 +3516,7 @@ const IDENT_SHOW = { seal: '印章字', text: '名称与副标题', stats: '头�
 /* ---------- 版本：只有内置常量这一个来源 ---------- */
 const REPO = 'ruoqun/zhiye';                     // 纸页自己的仓库（fork 自纸湖，但这里是它的家）
 const REPO_URL = 'https://github.com/' + REPO;
-const APP_VER = '2.30.3';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
+const APP_VER = '2.30.4';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
 const verText = () => 'v' + APP_VER;
 /* 界面上的 [data-ver] 全是纯文本（页脚一个 span、设置里一个按钮），不指向任何外部地址。
    以前这里会把版本号链到上游仓库的 releases —— 纸页是本地 fork，点下去却在别人的项目里，
@@ -4193,6 +4193,7 @@ const Stats = {
 };
 /* 更新日志：设置里点版本号弹这一段。发新版时在最前面加一条就行 */
 const CHANGELOG = [
+  ['2.30.4', '导入的书移出前也问一句', '导入的 txt 或 epub 移出书架会把进度、书签、标签一起删，也没有「放回」；现在先说清再动。目录来源那条只记一笔、设置里能放回，不拦'],
   ['2.30.3', '移除来源前先问一句', '设置 → 书架来源里那个「移除」以前一点就连带整批书消失，现在先说清会没几本；点错了取消，还留在来源列表里'],
   ['2.30.2', '两个入口各写一遍，写歪了', '清除进度之后从详情点收藏，按钮变成「已收藏」但其实没存；详情页清进度也没把「接着读」指的那本一起清掉'],
   ['2.30.1', '详情页的从头读漏清了一个标记', '一本标过「已读完」的书从详情点「从头读」，卡片上还挂着读完的勾、进度条停在 100%；现在两个入口共用同一步，三样一起清'],
@@ -7708,6 +7709,29 @@ function confirmDo(o) {
   if (no) no.onclick = () => { Modal.close(); if (o.onCancel) o.onCancel(); };
   if (yes) yes.onclick = () => { Modal.close(); o.onOk(); };
 }
+/* 移出「导入的文件」这条，和目录来源那条不是一回事：
+   目录来源只记进 hidden 清单，设置里有「全部放回」，代价小且可逆，所以不拦；
+   这条要从 files 清单里摘掉，同时把这本书的配置一起删 —— 进度、书签、标签都没了，
+   也没有「放回」，要重新导入这个文件才会回到书架。所以这一条要问。
+   lastBook 顺手归零：scan() 里虽然有兜底，但别把正确性押在另一处代码上。 */
+function dropImportedBook(b) {
+  confirmDo({
+    title: '把这本移出书架？',
+    html: `「<b>${esc(dispTitle(b.title))}</b>」是导入的文件，移出时<b>进度、书签、标签会一起删掉</b>，`
+      + '也没有「放回」，要重新导入这个文件才会回到书架。<br>硬盘上的文件一个都不动。',
+    okText: '移出书架',
+    onOk: () => {
+      for (const s of S.srcs) if (s.kind === 'files' && s.files) {
+        s.files = s.files.filter((f) => s.prefix + 'file:' + f.name !== b.id);
+        s.name = (MOBILE ? '导入的 ' : '拖入的 ') + s.files.length + ' 个文件';
+      }
+      syncPrimary(); saveSrcs();
+      delete S.cfg.books[b.id];
+      if (S.cfg.lastBook === b.id) S.cfg.lastBook = null;
+      Store.schedule(); scan();
+    },
+  });
+}
 function toggleFav(b, btn) {
   const c = bookCfg(b.id); c.favorite = !c.favorite; Store.schedule();
   if (c.favorite) likeBurst(btn);
@@ -7788,7 +7812,7 @@ function bookMenu(b, anchor) {
     { label: '从头开始读', icon: 'rotate', onClick: () => confirmRestart(b, 'progress', () => restartBook(b)) },
     '-',
     { label: '清除本书进度', icon: 'trash', danger: true, onClick: () => { clearBookProgress(b); Toast.show('已清除「' + b.title + '」的进度'); } },
-    ...(b.file && S.srcs.some((s) => s.kind === 'files') ? [{ label: '移出书架', icon: 'x', danger: true, onClick: () => { for (const s of S.srcs) if (s.kind === 'files' && s.files) { s.files = s.files.filter((f) => s.prefix + 'file:' + f.name !== b.id); s.name = (MOBILE ? '导入的 ' : '拖入的 ') + s.files.length + ' 个文件'; } syncPrimary(); saveSrcs(); delete S.cfg.books[b.id]; Store.schedule(); scan(); } }] : []),
+    ...(b.file && S.srcs.some((s) => s.kind === 'files') ? [{ label: '移出书架', icon: 'x', danger: true, onClick: () => dropImportedBook(b) }] : []),
     ...(!b.file && S.srcs.some((s) => s.kind === 'dir') ? [{ label: '移出书架', icon: 'x', danger: true, onClick: () => hideBook(b.id) }] : []),
   ]);
 }

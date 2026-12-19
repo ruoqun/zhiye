@@ -5,7 +5,7 @@
 
 import sys
 
-from common import Checks, browser, load_books, open_shelf, page, server
+from common import Checks, browser, load_books, open_shelf, page, server, until
 from playwright.sync_api import sync_playwright
 
 
@@ -174,6 +174,40 @@ def main():
         c.eq('详情页清除进度也把 lastBook 带走',
              pg.evaluate("()=>String(window.Zhijian.S.cfg.lastBook)"), 'null')
 
+        # 「移出书架」在导入文件这条上是硬删：配置一起没、没有「放回」。
+        # 目录来源那条只记 hidden（设置里能放回），所以只有这一条拦。
+        pg.evaluate("""()=>{const Z=window.Zhijian,S=Z.S,id=document.querySelector('.book').dataset.id;
+            window.__rid=id;const c=S.cfg.books[id]||(S.cfg.books[id]={});c.progress={c:1,o:3};Z.Store.schedule()}""")
+        n_before = pg.evaluate("()=>document.querySelectorAll('.book').length")
+        pg.evaluate("()=>document.querySelector('.book[data-id=\"'+window.__rid+'\"] .book-more')?.click()")
+        pg.wait_for_timeout(340)
+        pg.evaluate("""()=>{const it=[...document.querySelectorAll('.menu-item')]
+            .find(x=>x.textContent.includes('移出书架'));it&&it.click()}""")
+        pg.wait_for_timeout(500)
+        c.eq('导入的书移出前先弹确认',
+             pg.evaluate("()=>document.querySelector('#modal-title').textContent.trim()"), '把这本移出书架？')
+        c.eq('确认框说清配置一起删',
+             pg.evaluate("()=>document.querySelector('#modal-body').innerHTML.includes('进度、书签、标签会一起删掉')"), True)
+        c.eq('确认框说清没有放回',
+             pg.evaluate("()=>document.querySelector('#modal-body').innerHTML.includes('没有「放回」')"), True)
+        pg.evaluate("()=>document.querySelector('[data-act=\"cf-no\"]')?.click()")
+        pg.wait_for_timeout(500)
+        c.eq('取消后这本书还在', pg.evaluate("()=>document.querySelectorAll('.book').length"), n_before)
+        c.eq('取消后配置也还在',
+             pg.evaluate("()=>!!window.Zhijian.S.cfg.books[window.__rid]"), True)
+        # 再点一次，这回真移出
+        pg.evaluate("()=>document.querySelector('.book[data-id=\"'+window.__rid+'\"] .book-more')?.click()")
+        pg.wait_for_timeout(340)
+        pg.evaluate("""()=>{const it=[...document.querySelectorAll('.menu-item')]
+            .find(x=>x.textContent.includes('移出书架'));it&&it.click()}""")
+        pg.wait_for_timeout(500)
+        pg.evaluate("()=>document.querySelector('[data-act=\"cf-yes\"]')?.click()")
+        pg.wait_for_timeout(1600)
+        c.eq('确认后这本书没了',
+             until(pg, "()=>document.querySelectorAll('.book').length", n_before - 1), True)
+        c.eq('确认后配置也没了',
+             until(pg, "()=>typeof window.Zhijian.S.cfg.books[window.__rid]", 'undefined'), True)
+
         # 移除整个来源（一个文件夹 / 一批导入的文件）以前一句话都不问，一点就连带整批书消失。
         # 现在先弹一句：说清会没几本、按钮写「移除来源」、取消能回到来源列表。
         pg.evaluate("()=>document.querySelector('#btn-settings').click()")
@@ -201,7 +235,8 @@ def main():
         pg.wait_for_timeout(500)
         pg.evaluate("()=>document.querySelector('[data-act=\"cf-yes\"]')?.click()")
         pg.wait_for_timeout(1600)
-        c.eq('确认之后来源真的没了', pg.evaluate("()=>window.Zhijian.S.srcs.length"), n_src - 1)
+        c.eq('确认之后来源真的没了',
+             until(pg, "()=>window.Zhijian.S.srcs.length", n_src - 1), True)
 
         c.eq('pageerror 为 0', pg.errs, [])
     return c.finish()
