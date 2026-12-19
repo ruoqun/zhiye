@@ -1,4 +1,14 @@
 /* ---------- 书架交互 ---------- */
+/* 清除一本书的全部记录：进度、书签、标签、收藏、分章规则、阅读时长一起没。
+   顺手把 lastBook 归零 —— 不归零的话「接着读」入口和启动提示还指着这本已经归零的书，
+   点进去发现是从第一页开始，看着像刚才没清干净。
+   书架菜单和详情页两个入口共用，别再各写一遍：以前详情那条漏了 lastBook。 */
+function clearBookProgress(book) {
+  delete S.cfg.books[book.id];
+  if (S.cfg.lastBook === book.id) S.cfg.lastBook = null;
+  Store.schedule();
+  renderShelf();
+}
 function toggleFav(b, btn) {
   const c = bookCfg(b.id); c.favorite = !c.favorite; Store.schedule();
   if (c.favorite) likeBurst(btn);
@@ -78,7 +88,7 @@ function bookMenu(b, anchor) {
     { label: bookState(b) === 'done' ? '标为未读' : '标为已读完', icon: 'check', onClick: () => { const cc = bookCfg(b.id); cc.finished = bookState(b) !== 'done'; if (cc.finished) cc.percent = 1; else { cc.percent = 0; cc.progress = null; } Store.schedule(); renderShelf(); } },
     { label: '从头开始读', icon: 'rotate', onClick: () => confirmRestart(b, 'progress', () => restartBook(b)) },
     '-',
-    { label: '清除本书进度', icon: 'trash', danger: true, onClick: () => { delete S.cfg.books[b.id]; S.cfg.lastBook === b.id && (S.cfg.lastBook = null); Store.schedule(); renderShelf(); Toast.show('已清除「' + b.title + '」的进度'); } },
+    { label: '清除本书进度', icon: 'trash', danger: true, onClick: () => { clearBookProgress(b); Toast.show('已清除「' + b.title + '」的进度'); } },
     ...(b.file && S.srcs.some((s) => s.kind === 'files') ? [{ label: '移出书架', icon: 'x', danger: true, onClick: () => { for (const s of S.srcs) if (s.kind === 'files' && s.files) { s.files = s.files.filter((f) => s.prefix + 'file:' + f.name !== b.id); s.name = (MOBILE ? '导入的 ' : '拖入的 ') + s.files.length + ' 个文件'; } syncPrimary(); saveSrcs(); delete S.cfg.books[b.id]; Store.schedule(); scan(); } }] : []),
     ...(!b.file && S.srcs.some((s) => s.kind === 'dir') ? [{ label: '移出书架', icon: 'x', danger: true, onClick: () => hideBook(b.id) }] : []),
   ]);
@@ -281,8 +291,10 @@ function showDetail(b) {
   act('read', () => { Modal.close(); Reader.open(b, c.progress || { c: 0, o: 0 }); });
   /* 点「从头读」先问一句：取消就退回详情，别让人以为窗是自己关的 */
   act('start', () => confirmRestart(b, 'progress', () => { Modal.close(); restartBook(b); }, null, () => showDetail(b)));
-  act('fav', (x) => { c.favorite = !c.favorite; Store.schedule(); x.className = 'btn ' + (c.favorite ? 'btn--accent' : ''); x.innerHTML = `${ic('heart')} ${c.favorite ? '已收藏' : '收藏'}`; renderShelf(); });
-  act('clear', () => { delete S.cfg.books[b.id]; Store.schedule(); Modal.close(); renderShelf(); Toast.show('已清除进度'); });
+  /* 写入一定要走 bookCfg：上面的 c 是渲染快照，配置被删过（比如刚点过「清除进度」）时
+     它只是个临时空对象，改它等于什么都没存 —— 按钮会显示「已收藏」，卡片上却还是空心 */
+  act('fav', (x) => { const cc = bookCfg(b.id); cc.favorite = !cc.favorite; Store.schedule(); x.className = 'btn ' + (cc.favorite ? 'btn--accent' : ''); x.innerHTML = `${ic('heart')} ${cc.favorite ? '已收藏' : '收藏'}`; renderShelf(); });
+  act('clear', () => { clearBookProgress(b); Modal.close(); Toast.show('已清除进度'); });
   act('tag', () => { Modal.close(); openTagDialog(b); });
   act('close', () => Modal.close());
 }

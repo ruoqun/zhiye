@@ -127,6 +127,53 @@ def main():
         c.eq('点回「本藏书」后列出全部 3 本', pg.evaluate("()=>document.querySelectorAll('.book').length"), 3)
         c.eq('点回「本藏书」后字数恢复全量', back.get('words'), before.get('words'))
 
+        # 同一个动作写了两遍最容易漂：清除进度、收藏、从头读都各有两三个入口。
+        # 这里钉住两条真漂过的：配置被删之后从详情收藏不能只是「按钮变个样」；
+        # 详情页清除进度也得把 lastBook 带走，否则「接着读」还指着这本已经归零的书。
+        # 坑：清掉 cfg 会连 addedAt 一起没，recent 排序把这本书甩到最后，
+        # 所以下面一律用记下来的 id 去找元素，不依赖「DOM 第一本」。
+        pg.evaluate("""()=>{const Z=window.Zhijian,S=Z.S,id=document.querySelector('.book').dataset.id;
+            window.__tid=id;const c=S.cfg.books[id]||(S.cfg.books[id]={});
+            c.progress={c:1,o:2};c.percent=.2;S.cfg.lastBook=id;Z.Store.schedule();Z.renderShelf()}""")
+        pg.wait_for_timeout(800)
+        pg.evaluate("()=>document.querySelector('.book[data-id=\"'+window.__tid+'\"] .book-more').click()")
+        pg.wait_for_timeout(340)
+        pg.evaluate("""()=>{const it=[...document.querySelectorAll('.menu-item')]
+            .find(x=>x.textContent.includes('清除本书进度'));it&&it.click()}""")
+        pg.wait_for_timeout(700)
+        c.eq('清除进度后配置真的没了',
+             pg.evaluate("()=>typeof window.Zhijian.S.cfg.books[window.__tid]"), 'undefined')
+        c.eq('清除进度也把 lastBook 带走',
+             pg.evaluate("()=>String(window.Zhijian.S.cfg.lastBook)"), 'null')
+
+        pg.evaluate("()=>document.querySelector('.book[data-id=\"'+window.__tid+'\"] .book-more').click()")
+        pg.wait_for_timeout(340)
+        pg.evaluate("""()=>{const it=[...document.querySelectorAll('.menu-item')]
+            .find(x=>x.textContent.includes('查看详情'));it&&it.click()}""")
+        pg.wait_for_timeout(700)
+        pg.evaluate("()=>document.querySelector('[data-act=\"fav\"]').click()")
+        pg.wait_for_timeout(700)
+        c.eq('配置被删后从详情收藏仍然存得住',
+             pg.evaluate("()=>{const c=window.Zhijian.S.cfg.books[window.__tid];return !!c&&c.favorite===true}"), True)
+        c.eq('卡片上的心也跟着变成已收藏',
+             pg.evaluate("()=>{const f=document.querySelector('.book[data-id=\"'+window.__tid+'\"] .book-fav');return f&&f.dataset.liked}"), 'true')
+        pg.evaluate("()=>document.querySelector('[data-act=\"close\"]').click()")
+        pg.wait_for_timeout(500)
+
+        # 详情页那条「清除进度」也要清 lastBook（书架菜单那条一直是清的）
+        pg.evaluate("""()=>{const Z=window.Zhijian,S=Z.S,id=document.querySelector('.book').dataset.id;
+            window.__tid2=id;const c=S.cfg.books[id]||(S.cfg.books[id]={});
+            c.progress={c:1,o:2};c.percent=.2;S.cfg.lastBook=id;Z.Store.schedule()}""")
+        pg.evaluate("()=>document.querySelector('.book[data-id=\"'+window.__tid2+'\"] .book-more').click()")
+        pg.wait_for_timeout(340)
+        pg.evaluate("""()=>{const it=[...document.querySelectorAll('.menu-item')]
+            .find(x=>x.textContent.includes('查看详情'));it&&it.click()}""")
+        pg.wait_for_timeout(700)
+        pg.evaluate("()=>document.querySelector('[data-act=\"clear\"]').click()")
+        pg.wait_for_timeout(700)
+        c.eq('详情页清除进度也把 lastBook 带走',
+             pg.evaluate("()=>String(window.Zhijian.S.cfg.lastBook)"), 'null')
+
         c.eq('pageerror 为 0', pg.errs, [])
     return c.finish()
 
