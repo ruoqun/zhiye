@@ -35,15 +35,20 @@ jobs:
           cp 纸页-更新日志.md out/
           cp README.md LICENSE out/
           cd out && zip -9 "../zhiye-${VER}.zip" ./*
+          cd ..
+          # GitHub 会把 Release 资产名里的中文剥成「-」（实测 纸页-本地阅读器.html → -.html），
+          # 所以单独上传的附件用 ASCII 名；zip 内部仍是中文名。
+          cp 纸页-本地阅读器.html "zhiye-${VER}.html"
+          cp dist/纸页-本地阅读器.min.html "zhiye-${VER}.min.html"
 
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             zhiye-*.zip
-            纸页-本地阅读器.html
-            dist/纸页-本地阅读器.min.html
+            zhiye-*.html
           body: |
             纸页 ${{ github.ref_name }}
 
-            下载 `纸页-本地阅读器.html` 双击用 Chrome / Edge 打开即可；`.min.html` 是压缩版（体积小约 31%，行为一致）。
+            下载 `zhiye-${{ github.ref_name }}.html` 双击用 Chrome / Edge 打开即可；`.min.html` 是压缩版（体积小约 31%，行为一致）。
+            `zhiye-${{ github.ref_name }}.zip` 里是本版全部文件：成品、压缩版、更新日志、README、LICENSE。
             完整改动见 `纸页-更新日志.md`，源码即本仓库该 tag（AGPL-3.0）。
