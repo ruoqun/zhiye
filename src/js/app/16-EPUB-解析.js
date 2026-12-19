@@ -19,7 +19,7 @@ class ZipBox {
     this.u8 = new Uint8Array(buf); this.dv = new DataView(buf); this.ents = new Map(); this.urls = [];
     /* 结构诊断：条目数、实际走到的条数、跳过几处坏记录、补扫本地头补上几条。
        平时没人看，出问题时它就是「为什么这本书只有目录」的答案 */
-    this.diag = { bytes: buf.byteLength, n: 0, walked: 0, gaps: 0, zip64: false, localScan: 0 };
+    this.diag = { bytes: buf.byteLength, n: 0, walked: 0, gaps: 0, zip64: false, localScan: 0, cdOff: 0, zeroSize: 0, empty: 0, fixed: 0, dd: 0 };
     this.localScan = null;
     this.scan();
   }
@@ -98,37 +98,65 @@ class ZipBox {
       p += 46 + nl + el + cl;
     }
     d.walked = this.ents.size;
+    d.cdOff = cdOff;
     if (!this.ents.size) throw new Error('压缩包里没有文件');
+    /* 大小写在数据后面（流式写入）的条目，中央目录里偶尔也写成 0：
+       这种条目「能列出来、读出来是 0 字节」，正是一本书只剩开头几节的样子。
+       数量不为 0 就先扫一遍本地文件头，用相邻头之间的实际距离把它们补成真值 */
+    for (const e of this.ents.values()) { if (!e.csize) { if (e.usize) d.zeroSize++; else d.empty++; } }
+    if (d.zeroSize) this.rebuildFromLocal();
   }
-  /* 中央目录靠不住时的兜底：从头扫本地文件头，把缺的条目补进 ents。
-     EOCD 里的条目数是 uint16，超过 65535 却没写 Zip64 的包会被截断成一个假数
-     （70000 条读成 4464 条）——中央目录只走了一小段，spine 里的正文自然大半找不到。
-     1.3 GB 顺序扫一遍几百毫秒，只在对不上时做一次，正常书永远走不到这里 */
+  /* 中央目录靠不住时的兜底，顺带把「大小写在数据后面」的条目补成真值。
+     中央目录可能缺条目（条目数是 uint16，超过 65535 又没写 Zip64 就截断成假数；
+     中间坏一条以前会 break 掉后面全部），本地文件头却是逐条写下来的。
+     所以这里从头扫一遍，按「下一个本地头」的距离算每条的数据长度：
+       · 中央目录没有的，补进来（added）
+       · 中央目录有、但把大小写成 0 或写错的，改正过来（fixed）
+     1.3 GB 顺序扫一遍几百毫秒，只做一次 */
   rebuildFromLocal() {
     if (this.localScan) return this.localScan;
     const u8 = this.u8, dv = this.dv, len = u8.length, d = this.diag;
-    let added = 0, skipped = 0, i = 0;
-    while (i + 30 <= len) {
+    const heads = [];
+    for (let i = 0; i + 30 <= len;) {
       i = u8.indexOf(0x50, i);
       if (i < 0 || i + 30 > len) break;
-      if (dv.getUint32(i, true) === 0x04034b50) {
-        const method = dv.getUint16(i + 8, true);
-        const csize = dv.getUint32(i + 18, true), usize = dv.getUint32(i + 22, true);
-        const nl = dv.getUint16(i + 26, true), el = dv.getUint16(i + 28, true);
-        /* csize 为 0 说明大小写在数据后面的 descriptor 里，这里没法算，跳过 */
-        if (csize > 0 && i + 30 + nl <= len && i + 30 + nl + el + csize <= len) {
-          const raw = new TextDecoder('utf-8').decode(u8.subarray(i + 30, i + 30 + nl));
-          const key = raw.replace(/^\/+/, '').toLowerCase();
-          if (key && !this.ents.has(key)) {
-            this.ents.set(key, { name: raw, method, csize, usize, lo: i, fromLocal: true });
-            added++;
-          }
-        } else skipped++;
-      }
+      if (dv.getUint32(i, true) === 0x04034b50) heads.push(i);
       i++;
     }
-    this.localScan = { added, skipped };
-    d.localScan = added;
+    let added = 0, fixed = 0, dd = 0, skipped = 0;
+    const dec = new TextDecoder('utf-8');
+    for (let k = 0; k < heads.length; k++) {
+      const h = heads[k];
+      const method = dv.getUint16(h + 8, true);
+      const rawCsize = dv.getUint32(h + 18, true), usize = dv.getUint32(h + 22, true);
+      const nl = dv.getUint16(h + 26, true), el = dv.getUint16(h + 28, true);
+      const nameEnd = h + 30 + nl;
+      if (nameEnd > len) { skipped++; continue; }
+      const raw = dec.decode(u8.subarray(h + 30, nameEnd));
+      const key = raw.replace(/^\/+/, '').toLowerCase();
+      if (!key) { skipped++; continue; }
+      const s = nameEnd + el;
+      /* 数据到哪儿为止：下一个本地头是；没有下一个，就退到中央目录起点或包尾。
+         descriptor 那 12/16 字节会落在上界里，读的时候按流尾停，多出来的不管 */
+      let upper = (k + 1 < heads.length ? heads[k + 1] : (d.cdOff > s ? d.cdOff : len)) - s;
+      if (upper < 0) upper = 0;
+      let csize = rawCsize;
+      if (!csize) { csize = upper; dd++; }
+      else if (csize > upper) csize = upper;
+      const old = this.ents.get(key);
+      if (old) {
+        if (old.csize !== csize || old.lo !== h || old.method !== method) {
+          old.lo = h; old.csize = csize; old.method = method;
+          if (!rawCsize) old.dd = true;
+          fixed++;
+        }
+      } else {
+        this.ents.set(key, { name: raw, method, csize, usize, lo: h, fromLocal: true, dd: !rawCsize });
+        added++;
+      }
+    }
+    this.localScan = { added, fixed, dd, skipped, heads: heads.length };
+    d.localScan = added; d.fixed = fixed; d.dd = dd;
     return this.localScan;
   }
   has(name) { return this.ents.has(String(name).replace(/^\/+/, '').toLowerCase()); }
@@ -141,13 +169,35 @@ class ZipBox {
     const s = e.lo + 30 + nl + el;
     /* 越界要明说：subarray 会自动截断，截短的数据解压出来是半个文件或者直接失败，
        但错误发生在几百行之外，看着像「这本书就是没内容」 */
-    if (s + e.csize > u8.length) throw new Error('条目越界（压缩包可能被截断）：' + e.name);
-    if (e.method === 0) return u8.slice(s, s + e.usize);
+    const room = u8.length - s;
+    if (room <= 0) throw new Error('条目越界（压缩包可能被截断）：' + e.name);
+    /* 大小写在数据后面的条目，csize 是个上界（含 descriptor 尾巴），按剩余空间封顶 */
+    const cap = e.dd ? Math.min(e.csize, room) : e.csize;
+    if (s + cap > u8.length) throw new Error('条目越界（压缩包可能被截断）：' + e.name);
+    if (e.method === 0) return u8.slice(s, s + (e.dd && !e.usize ? cap : Math.min(e.usize || cap, cap)));
     if (e.method !== 8) throw new Error('不支持的压缩方式：' + e.name);
     if (typeof DecompressionStream !== 'function') throw new Error('这个浏览器不支持解压 EPUB，请换成新版 Chrome / Edge / Safari');
-    const data = u8.subarray(s, s + e.csize);
+    const data = u8.subarray(s, s + cap);
     const st = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-    return new Uint8Array(await new Response(st).arrayBuffer());
+    if (!e.dd) return new Uint8Array(await new Response(st).arrayBuffer());
+    /* 一次读完会把上界里那点 descriptor 尾巴判成「流结束后还有数据」而整条失败，
+       改成边读边收：收到流尾就停，尾巴上的报错在已有内容时不算数 */
+    const rd = st.getReader();
+    const parts = []; let total = 0;
+    try {
+      for (;;) {
+        const r = await rd.read();
+        if (r.done) break;
+        parts.push(r.value); total += r.value.length;
+      }
+    } catch (err) {
+      if (!total) throw err;
+      try { await rd.cancel(); } catch (e2) { /* ignore */ }
+    }
+    const all = new Uint8Array(total);
+    let o = 0;
+    for (const p of parts) { all.set(p, o); o += p.length; }
+    return all;
   }
   async text(name) {
     const b = await this.read(name);
@@ -1015,7 +1065,9 @@ const Epub = {
     ex.diag = {
       bytes: box.diag.bytes, entries: box.ents.size, n: box.diag.n, walked: box.diag.walked,
       gaps: box.diag.gaps, zip64: box.diag.zip64, fromLocal: box.diag.localScan,
-      spine: seq.length, lost: lost.length, samples: lost.slice(0, 5),
+      zeroSize: box.diag.zeroSize, empty: box.diag.empty, fixed: box.diag.fixed, dd: box.diag.dd,
+      local: box.localScan || null, cdOff: box.diag.cdOff,
+      spine: seq.length, lost: lost.length, samples: lost.slice(0, 5), spineHead: seq.slice(0, 5),
     };
     return { title, author, text, chapters, epub: ex, toc: tree, info, landmarks };
   },

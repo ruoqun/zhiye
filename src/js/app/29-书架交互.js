@@ -324,7 +324,7 @@ function showDetail(b) {
       <dl class="kv"><dt>文件</dt><dd>${esc(b.name)}</dd>${m.author ? `<dt>作者</dt><dd>${esc(m.author)}</dd>` : ''}${mi.series ? `<dt>系列</dt><dd>${esc(mi.series)}${mi.seriesIndex ? ` · 第 ${mi.seriesIndex} 卷` : ''}</dd>` : ''}${mi.publisher || mi.date ? `<dt>出版</dt><dd>${esc([mi.publisher, mi.date].filter(Boolean).join(' · '))}</dd>` : ''}${mi.isbn ? `<dt>ISBN</dt><dd>${esc(mi.isbn)}</dd>` : ''}${mi.lang ? `<dt>语言</dt><dd>${esc(mi.lang)}</dd>` : ''}<dt>节数</dt><dd>${m.chapters ? fmt.num(m.chapters) + ' 节' : '未索引'}</dd><dt>字数</dt><dd>${m.length ? fmt.wan(m.length) : '—'}</dd><dt>大小</dt><dd>${fmt.bytes(b.size)}</dd>${m.encoding ? `<dt>编码</dt><dd>${esc(m.encoding.toUpperCase())}</dd>` : ''}<dt>进度</dt><dd>${(bookPct(b) * 100).toFixed(1)}%</dd><dt>累计阅读</dt><dd>${fmt.dur(c.readTime || 0)}</dd><dt>最近阅读</dt><dd>${c.lastRead ? fmt.rel(c.lastRead) : '从未'}</dd><dt>高亮 / 书签 / 书摘</dt><dd>${(c.hls || []).length} / ${(c.bookmarks || []).length} / ${(c.excerpts || []).length}</dd><dt>标签</dt><dd>${bookTags(b.id).length ? bookTags(b.id).map((t) => `<span class="tag-inline">${esc(t)}</span>`).join('') : '—'}</dd></dl>
       ${mi.fixed ? `<p class="detail-warn">${ic('info')} 这本是固定版式（pre-paginated），纸页按流式重排，图文位置可能对不上。</p>` : ''}
       ${mi.desc ? `<p class="detail-desc">${esc(mi.desc)}</p>` : ''}
-      <div class="detail-acts"><button class="btn btn--ink" data-act="read">${ic('book')} ${c.progress ? '继续阅读' : '开始阅读'}</button><button class="btn" data-act="start">${ic('rotate')} 从头读</button><button class="btn ${c.favorite ? 'btn--accent' : ''}" data-act="fav">${ic('heart')} ${c.favorite ? '已收藏' : '收藏'}</button><button class="btn" data-act="tag">${ic('tag')} 标签</button></div></div></div>`,
+      <div class="detail-acts"><button class="btn btn--ink" data-act="read">${ic('book')} ${c.progress ? '继续阅读' : '开始阅读'}</button><button class="btn" data-act="start">${ic('rotate')} 从头读</button><button class="btn ${c.favorite ? 'btn--accent' : ''}" data-act="fav">${ic('heart')} ${c.favorite ? '已收藏' : '收藏'}</button><button class="btn" data-act="tag">${ic('tag')} 标签</button><button class="btn" data-act="diag">${ic('info')} 解析诊断</button></div></div></div>`,
     foot: `<button class="btn btn--ghost btn--danger" data-act="clear">${ic('trash')} 清除进度</button><div class="spacer"></div><button class="btn" data-act="close">关闭</button>`,
   });
   const body = $('#modal-body'), foot = $('#modal-foot');
@@ -337,7 +337,58 @@ function showDetail(b) {
   act('fav', (x) => { const cc = bookCfg(b.id); cc.favorite = !cc.favorite; Store.schedule(); x.className = 'btn ' + (cc.favorite ? 'btn--accent' : ''); x.innerHTML = `${ic('heart')} ${cc.favorite ? '已收藏' : '收藏'}`; renderShelf(); });
   act('clear', () => { clearBookProgress(b); Modal.close(); Toast.show('已清除进度'); });
   act('tag', () => { Modal.close(); openTagDialog(b); });
+  /* 解析诊断：书能打开、正文却不对时，这一屏能看出到底是条目缺失、大小写成 0，
+     还是 spine 本身只有一节。没有它，只能对着目录猜 */
+  act('diag', async () => {
+    let cc = Lib.cache.get(b.id);
+    if (!cc) {
+      Modal.show({ title: '解析诊断', small: false, body: '<p class="diag-wait">正在解析这本书，大文件要等一会儿…</p>', foot: `<button class="btn" data-act="close">关闭</button>` });
+      $('[data-act="close"]', $('#modal-foot')).onclick = () => Modal.close();
+      try { cc = await Lib.getContent(b); }
+      catch (e) { showDiagText(`「${b.name}」解析失败\n\n${(e && e.message) || e}`); return; }
+    }
+    showDiagText(diagText(b, cc));
+  });
   act('close', () => Modal.close());
+}
+/* 一屏说清这本书是怎么解析出来的。字段全是解析时顺手记下的，
+   不额外读盘：有缓存就看缓存，没有才解析一次 */
+function diagText(b, c) {
+  const d = (c && c.epub && c.epub.diag) || null;
+  const chs = (c && c.chapters) || [];
+  if (!d) {
+    return [`纸页 ${APP_VER} · 解析诊断`, '', `文件  ${b.name}  ${fmt.bytes(b.size)}`,
+      '', '这本不是 EPUB，没有压缩包结构可看。',
+      `章节  ${chs.length} 节 · 字数  ${((c && c.text) || '').length}`].join('\n');
+  }
+  const L = [`纸页 ${APP_VER} · 解析诊断`, '', `文件  ${b.name}  ${fmt.bytes(d.bytes)}`];
+  L.push(`条目  ${d.entries} 条（清单声明 ${d.n} · 实际走 ${d.walked} · 跳过坏记录 ${d.gaps}${d.zip64 ? ' · Zip64' : ''}）`);
+  L.push(`零长度  ${d.zeroSize || 0} 条（大小写在数据后面）`);
+  L.push(`补扫  本地头 ${d.local ? d.local.heads : 0} 个 · 新增 ${d.fromLocal || 0} · 改正 ${d.fixed || 0} · 流式 ${d.dd || 0}`);
+  L.push(`spine  ${d.spine} 项 · 章节 ${chs.length} 节 · 丢节 ${d.lost}`);
+  if (d.samples && d.samples.length) L.push(`丢的节  ${d.samples.map((x) => `${x.path}（${x.why}）`).join('；')}`);
+  if (d.spineHead && d.spineHead.length) L.push(`spine 前几项  ${d.spineHead.join('  ')}`);
+  L.push(`正文  ${((c.text) || '').length} 字 · 目录 ${((c.toc) || []).length} 项`);
+  L.push('', '条目数对不上、或零长度全是正文时，这本书的压缩包有问题；',
+    'spine 只有 1 项而目录很长时，书本身是一个大文件靠锚点分节，纸页按一节处理。');
+  return L.join('\n');
+}
+function showDiagText(text) {
+  Modal.show({
+    title: '解析诊断', small: false,
+    body: `<pre style="margin:0;max-height:56vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:12px;line-height:1.8;user-select:text">${esc(text)}</pre>`,
+    foot: `<button class="btn btn--ink" data-act="copy">${ic('copy')} 复制</button><div class="spacer"></div><button class="btn" data-act="close">关闭</button>`,
+  });
+  const pre = $('#modal-body pre');
+  $('[data-act="copy"]', $('#modal-foot')).onclick = async () => {
+    try { await navigator.clipboard.writeText(text); Toast.show('诊断信息已复制，发给作者即可'); }
+    catch (e) {
+      const r = document.createRange(); r.selectNodeContents(pre);
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      Toast.show('已选中，按 Ctrl/⌘ + C 复制');
+    }
+  };
+  $('[data-act="close"]', $('#modal-foot')).onclick = () => Modal.close();
 }
 function srcRowHTML(s) {
   const desc = s.kind === 'dir'
