@@ -1,6 +1,6 @@
 {
   "name": "zhiye",
-  "version": "2.29.2",
+  "version": "2.29.3",
   "description": "纸页 · 本地 EPUB / TXT 阅读器（单文件、离线、零运行时依赖）",
   "private": true,
   "type": "module",

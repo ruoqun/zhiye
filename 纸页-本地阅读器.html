@@ -1732,6 +1732,8 @@ body.is-selecting .site-foot { display: none; }
 }
 .rbtn:active { transform: scale(.94); }
 .rbtn.is-on { color: var(--rd-accent); background: var(--rd-accent-soft); }
+/* 收藏了就该看见它被填上：描边图标靠 .ic--fill 同一条路，这里用 is-on 直接给实心 */
+.rbtn.is-on .ic { fill: currentColor; }
 .rbtn:disabled { opacity: .4; cursor: default; }
 .rd-head-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
 .rd-head-title small { font-size: 12px; color: var(--rd-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -2790,7 +2792,7 @@ html.glass-refract:not([data-skin="mono"]) .rd-bar--bottom {
   <footer class="site-foot" id="site-foot">
     <span class="sf-lead">单文件本地阅读器 · 支持 EPUB / TXT · 运行时不联网</span>
     <span class="sf-lead-sm">单文件 · 离线</span>
-    <span class="sf-ver" data-ver>v2.29.2</span>
+    <span class="sf-ver" data-ver>v2.29.3</span>
   </footer>
 </div>
 
@@ -3512,7 +3514,7 @@ const IDENT_SHOW = { seal: '印章字', text: '名称与副标题', stats: '头�
 /* ---------- 版本：只有内置常量这一个来源 ---------- */
 const REPO = 'ruoqun/zhiye';                     // 纸页自己的仓库（fork 自纸湖，但这里是它的家）
 const REPO_URL = 'https://github.com/' + REPO;
-const APP_VER = '2.29.2';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
+const APP_VER = '2.29.3';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
 const verText = () => 'v' + APP_VER;
 /* 界面上的 [data-ver] 全是纯文本（页脚一个 span、设置里一个按钮），不指向任何外部地址。
    以前这里会把版本号链到上游仓库的 releases —— 纸页是本地 fork，点下去却在别人的项目里，
@@ -4189,6 +4191,7 @@ const Stats = {
 };
 /* 更新日志：设置里点版本号弹这一段。发新版时在最前面加一条就行 */
 const CHANGELOG = [
+  ['2.29.3', '收藏的心会填满了', '收藏后图标从描边变实心，不只换个底色：.rbtn.is-on .ic { fill: currentColor }，复用 .ic--fill 那条既有路径，没有新增 JS'],
   ['2.29.2', '不联网这回是真生效了', 'Content-Security-Policy 之前被粘进了 EPUB 解析的注释里、页面头其实没有，等于没装；移回 <head> 并放行 blob:（插图另存要 fetch 原图，写 none 会把它拦死）。另修：包内绝对路径 /OEBPS/x 曾被解成 OEBPS/text/OEBPS/x，一条永远通过的假断言去掉并补了严格值，书内 CSS 扫描跳过引号里的花括号'],
   ['2.29.1', '分栏和滚动不再各说各的', '在上下滚动里点双栏，自动切回左右分页再排两栏；反过来切到上下滚动，分栏一起回到单栏。菜单、底栏页码、设置里的按压态都跟着变，不会出现「写着双栏、实际单栏」'],
   ['2.29.0', '翻页有了四种过法', '「翻页过渡动画」这个开关换成「无 / 平移 / 淡变 / 翻影」四选一：淡变是墨色先淡下去再亮起来，翻影是一条柔边暗带扫过版心、页在它最浓时换掉。三种都只动自己这一层，不重排。配置码跟着升到 V4（老码照旧能读）'],
