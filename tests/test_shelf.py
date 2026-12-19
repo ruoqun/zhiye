@@ -174,6 +174,35 @@ def main():
         c.eq('详情页清除进度也把 lastBook 带走',
              pg.evaluate("()=>String(window.Zhijian.S.cfg.lastBook)"), 'null')
 
+        # 移除整个来源（一个文件夹 / 一批导入的文件）以前一句话都不问，一点就连带整批书消失。
+        # 现在先弹一句：说清会没几本、按钮写「移除来源」、取消能回到来源列表。
+        pg.evaluate("()=>document.querySelector('#btn-settings').click()")
+        pg.wait_for_timeout(600)
+        n_src = pg.evaluate("()=>window.Zhijian.S.srcs.length")
+        c.eq('设置面板里列出来源', n_src >= 1, True)
+        pg.evaluate("()=>document.querySelector('[data-src-rm]')?.click()")
+        pg.wait_for_timeout(500)
+        c.eq('移除来源先弹确认',
+             pg.evaluate("()=>document.querySelector('#modal-title').textContent.trim()"), '移除这个来源？')
+        c.eq('确认框说清会消失几本',
+             pg.evaluate("()=>/本<\\/b>会从书架消失/.test(document.querySelector('#modal-body').innerHTML)"), True)
+        c.eq('确认框说清进度还留着',
+             pg.evaluate("()=>document.querySelector('#modal-body').innerHTML.includes('进度、书签、标签都还留着')"), True)
+        c.eq('按钮上写的是动作本身',
+             pg.evaluate("()=>{const b=document.querySelector('[data-act=\"cf-yes\"]');return b?b.textContent.trim():'(没弹确认框)'}"),
+             '移除来源')
+        pg.evaluate("()=>document.querySelector('[data-act=\"cf-no\"]')?.click()")
+        pg.wait_for_timeout(600)
+        c.eq('取消后来源一个都没少', pg.evaluate("()=>window.Zhijian.S.srcs.length"), n_src)
+        c.eq('取消后回到来源列表',
+             pg.evaluate("()=>document.querySelector('#modal-title').textContent.trim()"), '设置')
+        # 再点一次，这回真移除
+        pg.evaluate("()=>document.querySelector('[data-src-rm]')?.click()")
+        pg.wait_for_timeout(500)
+        pg.evaluate("()=>document.querySelector('[data-act=\"cf-yes\"]')?.click()")
+        pg.wait_for_timeout(1600)
+        c.eq('确认之后来源真的没了', pg.evaluate("()=>window.Zhijian.S.srcs.length"), n_src - 1)
+
         c.eq('pageerror 为 0', pg.errs, [])
     return c.finish()
 

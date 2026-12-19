@@ -9,6 +9,24 @@ function clearBookProgress(book) {
   Store.schedule();
   renderShelf();
 }
+/* 一句话确认的壳：不可撤销的动作先写清代价，按钮上写动词而不是「确定」。
+   「移除来源」「清空全部阅读记录」共用它 —— 以前一个内联一段 Modal.show、一个干脆没有。
+   不需要「记住选择」：这类动作低频且代价大，省那一次点击不值当。
+   okText 传的是动作本身（「移除来源」），不是「确定」，点了之后不用再回想自己确认了什么。 */
+function confirmDo(o) {
+  Modal.show({
+    title: o.title, small: true,
+    body: '<p style="line-height:1.75;margin:0">' + o.html + '</p>',
+    foot: '<button class="btn btn--ghost" data-act="cf-no">取消</button>'
+      + '<button class="btn ' + (o.ink ? 'btn--ink' : 'btn--danger') + '" data-act="cf-yes">' + o.okText + '</button>',
+  });
+  const no = $('[data-act="cf-no"]', $('#modal-foot'));
+  const yes = $('[data-act="cf-yes"]', $('#modal-foot'));
+  /* 取消后 onCancel 一般传的是「把上一层弹窗重新打开」——
+     Modal.show 开头会 clearTimeout 掉关闭定时器，所以紧接着 show 能无缝接上，不用等动画 */
+  if (no) no.onclick = () => { Modal.close(); if (o.onCancel) o.onCancel(); };
+  if (yes) yes.onclick = () => { Modal.close(); o.onOk(); };
+}
 function toggleFav(b, btn) {
   const c = bookCfg(b.id); c.favorite = !c.favorite; Store.schedule();
   if (c.favorite) likeBurst(btn);
@@ -422,12 +440,28 @@ function bindSettingsPanel(sh) {
     el.closest('.src-row').classList.toggle('is-off', !s.enabled);
     syncPrimary(); await saveSrcs(); await loadConfig(); await scan();
   }));
-  $$('[data-src-rm]', $('#modal')).forEach((el) => (el.onclick = async () => {
+  /* 移除来源：一句话点掉整批书，以前连问都不问。代价写清、按钮写「移除来源」，
+     取消回来源列表 —— 只是手滑点错的话，不该连设置面板一起关掉 */
+  $$('[data-src-rm]', $('#modal')).forEach((el) => (el.onclick = () => {
     const s = srcById(el.dataset.srcRm); if (!s) return;
-    S.srcs = S.srcs.filter((x) => x !== s);
-    syncPrimary(); await saveSrcs(); await loadConfig(); await scan();
-    Toast.show(`已移出来源「${s.name}」，书上的进度记录还留着`, { icon: 'info' });
-    showSettings();
+    const n = [...S.books.values()].filter((b) => srcOfId(b.id) === s).length;
+    confirmDo({
+      title: '移除这个来源？',
+      html: `「<b>${esc(s.name)}</b>」下的 <b>${n} 本</b>会从书架消失，`
+        + (s.kind === 'dir'
+          ? '再把它们加回来要重新选一次这个文件夹、重新授权。'
+          : '要重新导入这几个文件才会回来。')
+        + '<br>进度、书签、标签都还留着，硬盘上的文件一个都不动。'
+        + (s.prefix === '' && s.writable ? '<br>进度原本写在这个文件夹里，移除后改存浏览器。' : ''),
+      okText: '移除来源',
+      onCancel: showSettings,
+      onOk: async () => {
+        S.srcs = S.srcs.filter((x) => x !== s);
+        syncPrimary(); await saveSrcs(); await loadConfig(); await scan();
+        Toast.show(`已移出来源「${s.name}」，书上的进度记录还留着`, { icon: 'info' });
+        showSettings();
+      },
+    });
   }));
   $$('[data-src-auth]', $('#modal')).forEach((el) => (el.onclick = async () => {
     const s = srcById(el.dataset.srcAuth); if (!s || !s.handle) return;
@@ -443,8 +477,13 @@ function bindSettingsPanel(sh) {
   act('export', exportConfig);
   act('import', () => $('#file-import').click());
   act('wipe', () => {
-    Modal.show({ title: '清空全部阅读记录？', small: true, body: `<p>将删除所有书籍的进度、书签、书摘与收藏，并把「${CONFIG_NAME}」里的书籍记录清空。txt 文件本身不受影响。</p>`, foot: `<button class="btn btn--danger" data-act="yes">${ic('trash')} 确认清空</button><button class="btn" data-act="no">取消</button>` });
-    $$('[data-act]', $('#modal-foot')).forEach((x) => (x.onclick = () => { if (x.dataset.act === 'yes') { S.cfg.books = {}; S.cfg.lastBook = null; Store.schedule(); renderShelf(); Toast.show('已清空全部阅读记录'); } Modal.close(); }));
+    confirmDo({
+      title: '清空全部阅读记录？',
+      html: `将删除所有书籍的进度、书签、书摘与收藏，并把「${CONFIG_NAME}」里的书籍记录清空。书文件本身不受影响。`,
+      okText: '清空',
+      onCancel: showSettings,
+      onOk: () => { S.cfg.books = {}; S.cfg.lastBook = null; Store.schedule(); renderShelf(); Toast.show('已清空全部阅读记录'); },
+    });
   });
   act('notes', () => { Modal.close(); exportNotes(null); });
   act('reanchor', async (x) => {
