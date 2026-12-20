@@ -23,13 +23,16 @@ function applySettings() {
   injectCustomThemes();
   applyWeight();
   const s = S.cfg.settings; const r = $('#reader');
-  r.dataset.theme = s.theme; r.dataset.mode = s.mode; r.dataset.anim = s.anim || 'slide';
+  /* 实际生效的模式，未必等于设置：图片书这一次会用上下滚动（R.modeFix），
+     这里若照抄 s.mode，CSS 分支与竖排判断就会跟真身对不上 */
+  const modeNow = (window.Zhijian && Zhijian.Reader && Zhijian.Reader.mode) ? Zhijian.Reader.mode() : s.mode;
+  r.dataset.theme = s.theme; r.dataset.mode = modeNow; r.dataset.anim = s.anim || 'slide';
   /* 换翻页类型 / 换字号时，可能正好停在「淡变暗了一半」的那 100ms 里：
      把透明度和排队中的那次换页一起作废，别让页面卡在淡出状态 */
   const fl0 = $('#r-flow'); if (fl0) fl0.style.opacity = '';
   if (window.Zhijian && Zhijian.Reader) Zhijian.Reader.turnTok = (Zhijian.Reader.turnTok || 0) + 1;
   // 竖排只在分页下成立（列是横向排的，纵向滚动读不下去），所以模式切走时竖排自动失效
-  const vtext = !!s.vtext && s.mode !== 'scroll';
+  const vtext = !!s.vtext && modeNow !== 'scroll';
   r.dataset.vtext = vtext ? '1' : '0';
   /* 屏幕方向：整块阅读界面一起转（工具栏、面板都跟着转），
      所以内部布局不为旋转改一行——只是把容器的宽高在 90/270 时互换。

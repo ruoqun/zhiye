@@ -157,6 +157,10 @@ def main():
         c.eq('文字书不被当成图片书', (mx.get('diag') or {}).get('imageBook'), False)
         c.eq('插图仍然并进了正文', sum(mx.get('fig') or []) >= 1, True)
 
+        # 先把设置固定在「左右分页」：图片书该临时改用上下滚动，而且要改得回不去
+        pg.evaluate("""() => { const Z = window.Zhijian;
+          Z.S.cfg.settings.mode = 'page'; document.querySelector('#reader').dataset.mode = 'page'; }""")
+
         # 打开漫画第 1 页：图要真的渲染成 img，地址是 blob:
         card = pg.evaluate("""() => {
           const el = [...document.querySelectorAll('.book')].find((x) => (x.dataset.id || '').includes('comic'));
@@ -184,9 +188,18 @@ def main():
         c.eq('整页图按版心宽铺满，不是窄条', abs(size['w'] - size['figW']) <= 2, True)
         c.eq('整页图不再被 58vh 卡高度', size['maxH'], 'none')
 
-        # 换到上下滚动再量一次：两种模式下都得铺满（分页模式的列宽会变，所以按 fig 比）
-        pg.evaluate("()=>{document.querySelector('#reader').dataset.mode='scroll';}")
-        pg.wait_for_timeout(700)
+        # 图片书在分页设置下自动改用滚动：设置本身不能被动过，下次开普通书还要回分页
+        auto = pg.evaluate("""() => {
+          const Z = window.Zhijian;
+          return { dom: document.querySelector('#reader').dataset.mode, now: Z.Reader.mode(),
+            cfg: Z.S.cfg.settings.mode, fix: Z.Reader.modeFix || '' };
+        }""")
+        c.eq('图片书在分页设置下改用上下滚动', auto['now'], 'scroll')
+        c.eq('#reader 的 CSS 模式也跟着改', auto['dom'], 'scroll')
+        c.eq('用户设置一动没动（仍是左右分页）', auto['cfg'], 'page')
+        c.eq('覆盖只记在 Reader 里', auto['fix'], 'scroll')
+
+        # 滚动模式下列宽就是一屏，这时也得铺满
         size2 = pg.evaluate("""() => {
           const im = document.querySelector('.rd-bFig img');
           return { w: im.clientWidth, figW: im.closest('.rd-bFig').clientWidth };
@@ -218,6 +231,11 @@ def main():
           return { imgbook: rd.dataset.imgbook || '', maxH, vh: Math.round(innerHeight * 0.58) };
         }""")
         c.eq('文字书没有图片书标记', normal['imgbook'], '')
+        back = pg.evaluate("""() => {
+          const Z = window.Zhijian;
+          return { dom: document.querySelector('#reader').dataset.mode, now: Z.Reader.mode(), fix: Z.Reader.modeFix || '' };
+        }""")
+        c.eq('换到文字书就回到左右分页（覆盖不跟着走）', [back['now'], back['dom'], back['fix']], ['page', 'page', ''])
         c.eq('文字书里的插图仍然受 58vh 限制', normal['maxH'], f"{normal['vh']}px")
         c.eq('pageerror 为 0', pg.errs, [])
     return c.finish()

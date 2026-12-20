@@ -66,7 +66,21 @@ const Reader = {
   parseAC: null,        // 当前这本书的解析取消信号，见 open / close / loadChapter
   tts: { active: false, chunks: [], qi: 0, resume: null, utt: null },
   el: {},
-  mode() { return S.cfg.settings.mode; },
+  /* 这一次阅读用的模式。平时就是设置里的值；图片书打开时会临时覆盖成上下滚动
+     （modeFix），关书或用户在面板里自己点一下模式就清掉，回到设置 */
+  mode() { return this.modeFix || S.cfg.settings.mode; },
+  /* 图片书：左右分页的每一列只有一屏高，超长的一页图会被列裁断；
+     这一次阅读改用上下滚动，用户设置一动不动（设置面板里仍是分页，下次开普通书照旧） */
+  applyImgMode(dg) {
+    const R = this;
+    const want = !!(dg && dg.imageBook) && S.cfg.settings.mode !== 'scroll';
+    const rd = $('#reader');
+    if (rd) rd.dataset.imgbook = (dg && dg.imageBook) ? '1' : '';
+    if (R.modeFix === (want ? 'scroll' : '')) return;
+    R.modeFix = want ? 'scroll' : '';
+    if (rd) rd.dataset.mode = R.mode();
+    if (want) Toast.show('这是图片书，本次用上下滚动打开（长图在分页里会被一屏裁断）', { icon: 'info', dur: 4200 });
+  },
   data() { return Lib.cache.get(this.book.id) || { text: '', enc: '', chapters: [{ title: '', start: 0, end: 0 }], length: 0 }; },
 
   async open(book, pos) {
@@ -126,6 +140,7 @@ const Reader = {
   },
   async close({ fromHist = false } = {}) {
     const R = this; if (!R.isOpen) return; R.isOpen = false;
+    R.modeFix = '';   /* 图片书的「本次滚动」只活在这一本书里 */
     /* 关书时解析可能还在跑（大书要几秒）：立刻放开它，不必等跑完 */
     if (R.parseAC) { R.parseAC.abort(); R.parseAC = null; }
     // 由界面按钮 / Esc 关闭时，把刚才那条历史记录弹掉，返回键才不会多按一次
@@ -376,6 +391,7 @@ const Reader = {
       return;
     }
     if (!tk.alive()) return;
+    R.applyImgMode(data.epub && data.epub.diag);   /* 布局之前定下来，免得按分页排完再重排一次 */
     const chs = data.chapters; ci = clamp(ci, 0, chs.length - 1);
     const ch = chs[ci]; const body = data.text.slice(ch.start, ch.end);
     R.ci = ci; R.chapterTitle = ch.title; R.body = body; R.bodyLen = body.length;
@@ -1623,7 +1639,7 @@ const Reader = {
         ${s.ruleStyle === 'dash' ? slider('ruleDash', '虚线段长', 2, 20, 1, s.ruleDash, (v) => v, 'px') + slider('ruleGap', '间隔长度', 2, 20, 1, s.ruleGap, (v) => v, 'px') : ''}` : ''}</div>
       <div class="set-group"><h4>${ic('move-h')} 版心与翻页</h4><div class="set-row"><label>页边距</label><div class="seg" id="margin">${[...MARGIN_NAMES, '自定义'].map((n, i) => `<button data-v="${i}" aria-pressed="${i === s.margin}">${n}</button>`).join('')}</div></div>
         ${s.margin === 3 ? `<div class="m4">${slider('m-t', '上', 0, 120, 2, m4.t, (v) => v, 'px')}${slider('m-b', '下', 0, 120, 2, m4.b, (v) => v, 'px')}${slider('m-l', '左', 0, 200, 2, m4.l, (v) => v, 'px')}${slider('m-r', '右', 0, 200, 2, m4.r, (v) => v, 'px')}</div>` : ''}
-        ${seg('mode', [{ v: 'page', n: '左右分页' }, { v: 'scroll', n: '上下滚动' }], s.mode)}
+        ${seg('mode', [{ v: 'page', n: '左右分页' }, { v: 'scroll', n: '上下滚动' }], R.mode())}
         ${seg('vtext', [{ v: 0, n: '横排' }, { v: 1, n: '竖排' }], s.vtext ? 1 : 0)}
         <div class="panel-tip">竖排是文字从上往下、行从右往左，一屏一列，← 和 ↓ 都是下一页。竖排只用在「左右分页」，切到上下滚动会自动回到横排。</div>
         <div class="set-row"><label>分栏</label><div class="seg" id="cols">${[[1, '单栏'], [2, '双栏']].map(([v, n]) => `<button data-v="${v}" aria-pressed="${((s.twoCol && !s.vtext && s.mode !== 'scroll') ? 2 : 1) === v}">${n}</button>`).join('')}</div></div>
@@ -1687,7 +1703,8 @@ const Reader = {
     });
     ['m-t', 'm-b', 'm-l', 'm-r'].forEach((id) => bindSlider(id, (v) => { s.m4 = s.m4 || m4Now(); s.m4[id.slice(2)] = v; upd(); }));
     bindSeg('mode', (v) => {
-      const was = s.mode; s.mode = v;
+      const was = R.mode(); s.mode = v;
+      R.modeFix = '';      /* 用户自己选了模式，图片书的那次临时覆盖让位 */
       // 竖排只在分页下成立，切到上下滚动就自动回到横排（不然会得到一列读不下去的竖字）
       const notes = [];
       if (v === 'scroll' && s.vtext) { s.vtext = 0; notes.push('竖排只在左右分页下有效，已切回横排'); }
