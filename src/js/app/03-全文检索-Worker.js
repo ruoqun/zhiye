@@ -10,7 +10,7 @@
    单文件交付 -> Worker 只能从 Blob 造。file:// 下 new Worker(blob:) 在 Chromium 里可用，
    但别的引擎不一定，所以第一次用之前先 try 一次，失败就永久降级回主线程分片实现。 */
 const SrWorker = {
-  w: null, url: null, bookId: null, seq: 0, dead: false, loading: null,
+  w: null, url: null, bookId: null, seq: 0, dead: false, loading: null, pending: null, timeout: 20000,
   /* Worker 里跑的源码。协议只有两条：load（整本一次塞进来）与 search。
      曾经还有 begin/text/end 一套分块装载协议，后来实测不如一次性发（对比写在 load 里），
      发送方早已全删，只剩 Worker 侧这几条分支空转，注释还在说「切成 512k 一批能喘口气」，
@@ -51,12 +51,24 @@ const SrWorker = {
     try {
       this.url = URL.createObjectURL(new Blob([this.code()], { type: 'text/javascript' }));
       this.w = new Worker(this.url);
-      this.w.onerror = () => { this.dead = true; try { this.w.terminate(); } catch (e) { /* ignore */ } this.w = null; };
+      this.w.onerror = (ev) => {
+        this.dead = true;
+        /* Worker 崩了就没人回话了：正在等的检索必须当场判失败，
+           否则检索面板永远停在「正在查找…」（load 有 15 秒超时，search 以前一条都没有） */
+        this.failPending(new Error('worker 崩了' + (ev && ev.message ? '：' + ev.message : '')));
+        try { this.w.terminate(); } catch (e) { /* ignore */ }
+        this.w = null;
+      };
       return true;
     } catch (e) { this.dead = true; return false; }
   },
   /* 把书交给它。同一本只传一次；换书时覆盖上一本，别让两本几 MB 的文本一起占着内存。
      整本一次发：结构化克隆按次结算，分块反而切出更多长任务（下面 load 里有实测对比） */
+  /* 正在等的那次检索的「判失败」出口。Worker 崩掉、被 terminate 时由 onerror 调它 */
+  failPending(err) {
+    const p = this.pending; this.pending = null;
+    if (p) { try { p(err); } catch (e) { /* 已经有结论了，重复判失败无事发生 */ } }
+  },
   load(bookId, text, chapters) {
     if (!this.ok()) return Promise.reject(new Error('no worker'));
     if (this.bookId === bookId) return Promise.resolve();
@@ -88,17 +100,31 @@ const SrWorker = {
   search(bookId, q, opts, onProgress) {
     const { maxHits, perCh } = opts;
     const seq = (this.seq += 1);
+    const w = this.w;
+    if (!w) return Promise.reject(new Error('no worker'));
     return new Promise((resolve, reject) => {
+      /* 20 秒没收到任何回话就当这次检索废了：Worker 被杀、卡在巨大的字符串里、
+         或者消息根本没落地，都走这条 —— 面板会退回主线程那条路继续找，不是一直转圈 */
+      let timer = 0, done = false;
+      const off = () => {
+        done = true; clearTimeout(timer);
+        try { w.removeEventListener('message', on); } catch (e) { /* 已经没了 */ }
+        if (SrWorker.pending === fail) SrWorker.pending = null;
+      };
+      const fail = (err) => { if (done) return; off(); reject(err); };
+      const bump = () => { clearTimeout(timer); timer = setTimeout(() => fail(new Error('search timeout')), SrWorker.timeout || 20000); };
       const on = (ev) => {
         const m = ev.data || {};
         if (m.n !== seq) return;                    /* 已经换关键词了，旧结果丢掉 */
-        if (m.t === 'progress') { onProgress && onProgress(m.pct, m.hits); return; }
-        if (m.t === 'done') { this.w.removeEventListener('message', on); resolve({ hits: m.hits || [], truncated: !!m.truncated, seq }); return; }
-        if (m.t === 'error') { this.w.removeEventListener('message', on); reject(new Error(m.msg || 'worker error')); }
+        if (m.t === 'progress') { bump(); onProgress && onProgress(m.pct, m.hits); return; }
+        if (m.t === 'done') { if (done) return; off(); resolve({ hits: m.hits || [], truncated: !!m.truncated, seq }); return; }
+        if (m.t === 'error') fail(new Error(m.msg || 'worker error'));
       };
-      this.w.addEventListener('message', on);
-      try { this.w.postMessage({ t: 'search', id: bookId, q, maxHits, perCh, seq }); }
-      catch (e) { this.w.removeEventListener('message', on); reject(e); }
+      SrWorker.pending = fail;
+      w.addEventListener('message', on);
+      bump();
+      try { w.postMessage({ t: 'search', id: bookId, q, maxHits, perCh, seq }); }
+      catch (e) { fail(e); }
     });
   },
   get seqNow() { return this.seq; },

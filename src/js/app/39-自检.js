@@ -379,7 +379,7 @@ const SelfTest = {
 };
 
   /* 调试/自动化入口：window.Zhijian（给控制台和自动化脚本用，不参与任何界面逻辑） */
-  window.Zhijian = { S, Lib, Reader, Store, Stats, Sel, scan, renderShelf, indexAll, CAP, applySettings, applyBgImage, codeOf, readCode, useFilesSource, openDirectory, addDirSource, addFilesSource, saveSrcs, syncPrimary, applyShelfTheme, reset: resetApp,
+  window.Zhijian = { S, Lib, Reader, Store, Stats, Sel, scan, renderShelf, indexAll, CAP, applySettings, applyBgImage, codeOf, readCode, useFilesSource, openDirectory, addDirSource, addFilesSource, saveSrcs, syncPrimary, applyShelfTheme, SrWorker, idb, restoreSources, reset: resetApp,
     /* 自检入口：?selftest 自动跑一遍，或者在控制台 Zhijian.selftest() 随手跑 */
     selftest: () => SelfTest.run().then((r) => SelfTest.report(r)) };
   if (/[?&]selftest(=|&|$)/.test(location.search)) SelfTest.run().then((r) => SelfTest.report(r));

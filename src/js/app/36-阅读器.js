@@ -84,6 +84,21 @@ const Reader = {
   data() { return Lib.cache.get(this.book.id) || { text: '', enc: '', chapters: [{ title: '', start: 0, end: 0 }], length: 0 }; },
 
   async open(book, pos) {
+    try { return await this.openInner(book, pos); }
+    catch (e) { this.failOpen(book, e); }
+  },
+  /* 开书失败的落脚点。以前异常直接冒到点击事件的 Promise 里，没人接：
+     booted 之后 unhandledrejection 只是 console 里一行，正文永远停在「正在翻开…」 */
+  failOpen(book, e) {
+    const R = this;
+    console.error('[纸页] 开书失败', e);
+    const why = (e && (e.message || e.name)) || '未知错误';
+    const flow = $('#r-flow');
+    if (flow) flow.innerHTML = `<div class="rd-loading"><div style="text-align:center;max-width:30em;line-height:1.85">这本书没翻开：${esc(why)}<div style="margin-top:16px"><button class="btn btn--sm" id="rd-back-shelf">${ic('arrow-left')} 回书架</button></div></div></div>`;
+    const bb = $('#rd-back-shelf'); if (bb) bb.onclick = () => R.close();
+    Toast.show('开书失败：' + why, { icon: 'info', dur: 4200 });
+  },
+  async openInner(book, pos) {
     const R = this; R.book = book; R.isOpen = true;
     /* 上一本还没解析完就换书：先掐掉旧的，别让两个解析并排跑。
        解析本身与「读到哪一章」无关，所以同一本书内部换章不掐，只掐换书/关书 */
@@ -400,7 +415,19 @@ const Reader = {
     const unit = R.unitOf(offset);
     R.unitStart = unit.s; R.unitEnd = unit.e; R.unitLen = unit.e - unit.s;
     const rules = activeRules(R.book.id);
-    const seg = await R.genSeg(ci, data, rules, unit);
+    let seg;
+    try { seg = await R.genSeg(ci, data, rules, unit); }
+    catch (e) {
+      /* 排版这一步炸了：以前异常一路冒到 open 外面，正文停在「正在翻开…」，
+         界面上一个字都没有。现在把原因写进正文区，并给一条回书架的出路 */
+      console.error('[纸页] 这一章排版失败', e);
+      if (!tk.alive()) return;
+      const why = (e && (e.message || e.name)) || '未知错误';
+      flow.innerHTML = `<div class="rd-loading"><div style="text-align:center;max-width:30em;line-height:1.85">这一章没能排出来：${esc(why)}<div style="margin-top:16px"><button class="btn btn--sm" id="rd-back-shelf">${ic('arrow-left')} 回书架</button></div></div></div>`;
+      const bb = $('#rd-back-shelf'); if (bb) bb.onclick = () => R.close();
+      Toast.show('这一章排版失败，已停在章节头', { icon: 'info', dur: 4200 });
+      return;
+    }
     if (!tk.alive()) return;
     const frag = document.createDocumentFragment();
     const mk = document.createElement('i'); mk.className = 'rd-mk'; frag.appendChild(mk);

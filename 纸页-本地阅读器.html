@@ -2802,7 +2802,7 @@ html.glass-refract:not([data-skin="mono"]) .rd-bar--bottom {
   <footer class="site-foot" id="site-foot">
     <span class="sf-lead">单文件本地阅读器 · 支持 EPUB / TXT · 运行时不联网</span>
     <span class="sf-lead-sm">单文件 · 离线</span>
-    <span class="sf-ver" data-ver>v2.32.3</span>
+    <span class="sf-ver" data-ver>v2.32.4</span>
   </footer>
 </div>
 
@@ -3038,7 +3038,7 @@ function showMenu(anchor, items, opts = {}) {
    单文件交付 -> Worker 只能从 Blob 造。file:// 下 new Worker(blob:) 在 Chromium 里可用，
    但别的引擎不一定，所以第一次用之前先 try 一次，失败就永久降级回主线程分片实现。 */
 const SrWorker = {
-  w: null, url: null, bookId: null, seq: 0, dead: false, loading: null,
+  w: null, url: null, bookId: null, seq: 0, dead: false, loading: null, pending: null, timeout: 20000,
   /* Worker 里跑的源码。协议只有两条：load（整本一次塞进来）与 search。
      曾经还有 begin/text/end 一套分块装载协议，后来实测不如一次性发（对比写在 load 里），
      发送方早已全删，只剩 Worker 侧这几条分支空转，注释还在说「切成 512k 一批能喘口气」，
@@ -3079,12 +3079,24 @@ const SrWorker = {
     try {
       this.url = URL.createObjectURL(new Blob([this.code()], { type: 'text/javascript' }));
       this.w = new Worker(this.url);
-      this.w.onerror = () => { this.dead = true; try { this.w.terminate(); } catch (e) { /* ignore */ } this.w = null; };
+      this.w.onerror = (ev) => {
+        this.dead = true;
+        /* Worker 崩了就没人回话了：正在等的检索必须当场判失败，
+           否则检索面板永远停在「正在查找…」（load 有 15 秒超时，search 以前一条都没有） */
+        this.failPending(new Error('worker 崩了' + (ev && ev.message ? '：' + ev.message : '')));
+        try { this.w.terminate(); } catch (e) { /* ignore */ }
+        this.w = null;
+      };
       return true;
     } catch (e) { this.dead = true; return false; }
   },
   /* 把书交给它。同一本只传一次；换书时覆盖上一本，别让两本几 MB 的文本一起占着内存。
      整本一次发：结构化克隆按次结算，分块反而切出更多长任务（下面 load 里有实测对比） */
+  /* 正在等的那次检索的「判失败」出口。Worker 崩掉、被 terminate 时由 onerror 调它 */
+  failPending(err) {
+    const p = this.pending; this.pending = null;
+    if (p) { try { p(err); } catch (e) { /* 已经有结论了，重复判失败无事发生 */ } }
+  },
   load(bookId, text, chapters) {
     if (!this.ok()) return Promise.reject(new Error('no worker'));
     if (this.bookId === bookId) return Promise.resolve();
@@ -3116,17 +3128,31 @@ const SrWorker = {
   search(bookId, q, opts, onProgress) {
     const { maxHits, perCh } = opts;
     const seq = (this.seq += 1);
+    const w = this.w;
+    if (!w) return Promise.reject(new Error('no worker'));
     return new Promise((resolve, reject) => {
+      /* 20 秒没收到任何回话就当这次检索废了：Worker 被杀、卡在巨大的字符串里、
+         或者消息根本没落地，都走这条 —— 面板会退回主线程那条路继续找，不是一直转圈 */
+      let timer = 0, done = false;
+      const off = () => {
+        done = true; clearTimeout(timer);
+        try { w.removeEventListener('message', on); } catch (e) { /* 已经没了 */ }
+        if (SrWorker.pending === fail) SrWorker.pending = null;
+      };
+      const fail = (err) => { if (done) return; off(); reject(err); };
+      const bump = () => { clearTimeout(timer); timer = setTimeout(() => fail(new Error('search timeout')), SrWorker.timeout || 20000); };
       const on = (ev) => {
         const m = ev.data || {};
         if (m.n !== seq) return;                    /* 已经换关键词了，旧结果丢掉 */
-        if (m.t === 'progress') { onProgress && onProgress(m.pct, m.hits); return; }
-        if (m.t === 'done') { this.w.removeEventListener('message', on); resolve({ hits: m.hits || [], truncated: !!m.truncated, seq }); return; }
-        if (m.t === 'error') { this.w.removeEventListener('message', on); reject(new Error(m.msg || 'worker error')); }
+        if (m.t === 'progress') { bump(); onProgress && onProgress(m.pct, m.hits); return; }
+        if (m.t === 'done') { if (done) return; off(); resolve({ hits: m.hits || [], truncated: !!m.truncated, seq }); return; }
+        if (m.t === 'error') fail(new Error(m.msg || 'worker error'));
       };
-      this.w.addEventListener('message', on);
-      try { this.w.postMessage({ t: 'search', id: bookId, q, maxHits, perCh, seq }); }
-      catch (e) { this.w.removeEventListener('message', on); reject(e); }
+      SrWorker.pending = fail;
+      w.addEventListener('message', on);
+      bump();
+      try { w.postMessage({ t: 'search', id: bookId, q, maxHits, perCh, seq }); }
+      catch (e) { fail(e); }
     });
   },
   get seqNow() { return this.seq; },
@@ -3253,10 +3279,13 @@ const idb = {
   db: null,
   open() { return new Promise((res, rej) => { if (this.db) return res(this.db); const r = indexedDB.open('zhijian-reader', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { this.db = r.result; res(this.db); }; r.onerror = () => rej(r.error); }); },
   race(p, t = 1200) { return Promise.race([p, new Promise((res) => setTimeout(() => res(null), t))]); },
-  async get(k) {
+  /* 读的返回值有三种，别混：有值 / undefined（这条记录确实不存在）/ null（没读成功）。
+     以前超时和「没有」都返回 null，调用方一律当空处理 —— 慢设备上数据库还没打开完，
+     书架就凭空变空了。get 只负责如实报告，要不要重试由调用方决定 */
+  async get(k, wait = 1200) {
     try {
-      const db = await this.race(this.open()); if (!db) return null;
-      return await this.race(new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }));
+      const db = await this.race(this.open(), Math.max(wait, 1200)); if (!db) return null;
+      return await this.race(new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }), wait);
     } catch (e) { return null; }
   },
   /* 写入必须「失败着回来」。配额超限、页面切到后台、数据库被回收时，
@@ -3536,7 +3565,7 @@ const IDENT_SHOW = { seal: '印章字', text: '名称与副标题', stats: '头�
 /* ---------- 版本：只有内置常量这一个来源 ---------- */
 const REPO = 'ruoqun/zhiye';                     // 纸页自己的仓库（fork 自纸湖，但这里是它的家）
 const REPO_URL = 'https://github.com/' + REPO;
-const APP_VER = '2.32.3';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
+const APP_VER = '2.32.4';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
 const verText = () => 'v' + APP_VER;
 /* 界面上的 [data-ver] 全是纯文本（页脚一个 span、设置里一个按钮），不指向任何外部地址。
    以前这里会把版本号链到上游仓库的 releases —— 纸页是本地 fork，点下去却在别人的项目里，
@@ -4213,6 +4242,7 @@ const Stats = {
 };
 /* 更新日志：设置里点版本号弹这一段。发新版时在最前面加一条就行 */
 const CHANGELOG = [
+  ['2.32.4', '卡住不动的地方都改成了会说话', '慢存储启动书架不再凭空变空、Worker 不回话检索不再无限转圈、开书与排版出错不再停在「正在翻开…」而是写明原因并给一条回书架的路'],
   ['2.32.3', '手机上导入不再卡住', '写 IndexedDB 的事务被 abort 时（配额、切后台）导入会静默卡死、书架没书；现在失败着返回，书照样上架并提示下次重新导入；重新导入同名书不再被移出记录吞掉'],
   ['2.32.2', '图片书自己改用滚动', '长图在左右分页里会被一屏裁断，图片书这次直接用上下滚动并提示一句；设置不动，换回普通书还是分页'],
   ['2.32.1', '漫画的图能放大了', '图片书与长条图以前被 58vh 按高度卡住，800×12000 的一页缩成几十像素宽的一条，现在按版心宽铺满、高度不设上限；普通插图仍守 58vh'],
@@ -9457,6 +9487,21 @@ const Reader = {
   data() { return Lib.cache.get(this.book.id) || { text: '', enc: '', chapters: [{ title: '', start: 0, end: 0 }], length: 0 }; },
 
   async open(book, pos) {
+    try { return await this.openInner(book, pos); }
+    catch (e) { this.failOpen(book, e); }
+  },
+  /* 开书失败的落脚点。以前异常直接冒到点击事件的 Promise 里，没人接：
+     booted 之后 unhandledrejection 只是 console 里一行，正文永远停在「正在翻开…」 */
+  failOpen(book, e) {
+    const R = this;
+    console.error('[纸页] 开书失败', e);
+    const why = (e && (e.message || e.name)) || '未知错误';
+    const flow = $('#r-flow');
+    if (flow) flow.innerHTML = `<div class="rd-loading"><div style="text-align:center;max-width:30em;line-height:1.85">这本书没翻开：${esc(why)}<div style="margin-top:16px"><button class="btn btn--sm" id="rd-back-shelf">${ic('arrow-left')} 回书架</button></div></div></div>`;
+    const bb = $('#rd-back-shelf'); if (bb) bb.onclick = () => R.close();
+    Toast.show('开书失败：' + why, { icon: 'info', dur: 4200 });
+  },
+  async openInner(book, pos) {
     const R = this; R.book = book; R.isOpen = true;
     /* 上一本还没解析完就换书：先掐掉旧的，别让两个解析并排跑。
        解析本身与「读到哪一章」无关，所以同一本书内部换章不掐，只掐换书/关书 */
@@ -9773,7 +9818,19 @@ const Reader = {
     const unit = R.unitOf(offset);
     R.unitStart = unit.s; R.unitEnd = unit.e; R.unitLen = unit.e - unit.s;
     const rules = activeRules(R.book.id);
-    const seg = await R.genSeg(ci, data, rules, unit);
+    let seg;
+    try { seg = await R.genSeg(ci, data, rules, unit); }
+    catch (e) {
+      /* 排版这一步炸了：以前异常一路冒到 open 外面，正文停在「正在翻开…」，
+         界面上一个字都没有。现在把原因写进正文区，并给一条回书架的出路 */
+      console.error('[纸页] 这一章排版失败', e);
+      if (!tk.alive()) return;
+      const why = (e && (e.message || e.name)) || '未知错误';
+      flow.innerHTML = `<div class="rd-loading"><div style="text-align:center;max-width:30em;line-height:1.85">这一章没能排出来：${esc(why)}<div style="margin-top:16px"><button class="btn btn--sm" id="rd-back-shelf">${ic('arrow-left')} 回书架</button></div></div></div>`;
+      const bb = $('#rd-back-shelf'); if (bb) bb.onclick = () => R.close();
+      Toast.show('这一章排版失败，已停在章节头', { icon: 'info', dur: 4200 });
+      return;
+    }
     if (!tk.alive()) return;
     const frag = document.createDocumentFragment();
     const mk = document.createElement('i'); mk.className = 'rd-mk'; frag.appendChild(mk);
@@ -11531,26 +11588,38 @@ function bootFail(err) {
 }
 const resetApp = () => { if (typeof window.__zjReset === 'function') window.__zjReset(); else location.reload(); };
 window.addEventListener('error', (e) => { if (!booted && e.error) bootFail(e.error); });
-window.addEventListener('unhandledrejection', (e) => { if (!booted) bootFail(e.reason); });
+/* 启动完成后的异步链上没人接的异常，以前只在控制台留一行 —— 用户看到的是「点了没反应」。
+   这里给一条提示，同一句话一分钟内只提示一次，免得刷屏 */
+let lastRejAt = 0, lastRejMsg = '';
+window.addEventListener('unhandledrejection', (e) => {
+  if (!booted) { bootFail(e.reason); return; }
+  const msg = (e.reason && (e.reason.message || e.reason.name)) || String(e.reason || '未知错误');
+  console.warn('[纸页] 未处理的异步错误', e.reason);
+  if (msg === lastRejMsg && Date.now() - lastRejAt < 60000) return;
+  lastRejAt = Date.now(); lastRejMsg = msg;
+  try { Toast.show('有一步没走完：' + msg, { icon: 'info', dur: 4200 }); } catch (err) { /* 提示本身失败就算了 */ }
+});
 
-(async function init() {
- try {
-  $('#modal-x').addEventListener('click', () => Modal.close()); $('#modal-bg').addEventListener('click', () => Modal.close());
-  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) Modal.close(); });
-  /* 书架上的右键菜单也要能用 Esc 关掉：抓在捕获阶段，先关菜单，别顺手把阅读面板也关了 */
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && openMenuState) { e.preventDefault(); e.stopPropagation(); closeMenu(); }
-  }, true);
-  initTooltips(); Reader.bind(); bindShelf();
-  applyShelfTheme();
-  // 恢复书架来源：优先读新结构（可多个），没有则迁移旧的单目录记录
-  const savedSrcs = await idb.get(SRC_KEY);
+/* 读本机存储：慢设备上首次打开数据库可能超过默认的 1.2 秒，那是「还没读出来」而不是「没有」。
+   读不到就再给 8 秒；仍读不到返回 null，由调用方决定提示与重试 ——
+   以前这里把 null 直接当空来源，书架凭空变空，用户以为书全丢了 */
+async function readStore(k) {
+  const v = await idb.get(k);
+  if (v !== null) return v;
+  return await idb.get(k, 8000);
+}
+/* 按存储恢复书架来源。返回 false 表示「存储没读出来」，不是「确实没有来源」 */
+async function restoreSources() {
+  S.srcs.length = 0;
+  const savedSrcs = await readStore(SRC_KEY);
+  if (savedSrcs === null) return false;
   if (Array.isArray(savedSrcs)) {
     for (const s of savedSrcs) {
       S.srcs.push({ id: s.id || newSrcId(), kind: 'dir', name: s.name || '文件夹', handle: s.handle, enabled: s.enabled !== false, writable: !!s.writable, prefix: s.prefix || '' });
     }
   } else {
-    const legacy = await idb.get('dir');
+    const legacy = await readStore('dir');
+    if (legacy === null) return false;
     if (legacy) S.srcs.push({ id: newSrcId(), kind: 'dir', name: legacy.name || '文件夹', handle: legacy, enabled: true, writable: true, prefix: '' });
   }
   for (const s of S.srcs) {
@@ -11562,7 +11631,8 @@ window.addEventListener('unhandledrejection', (e) => { if (!booted) bootFail(e.r
   }
   // 文件来源（手机端唯一可走的路）：把上次导入的 File 对象从 IndexedDB 读回来。
   // 读不回来的由 scan() 标成 broken，书架用横幅引导重新导入，书不会凭空消失。
-  const savedFiles = await idb.get(FILES_KEY);
+  const savedFiles = await readStore(FILES_KEY);
+  if (savedFiles === null) return false;
   if (Array.isArray(savedFiles)) {
     for (const s of savedFiles) {
       if (s.demo) continue;                     // 旧配置里的内置示例书来源：功能已移除
@@ -11570,6 +11640,30 @@ window.addEventListener('unhandledrejection', (e) => { if (!booted) bootFail(e.r
       if (!list.length) continue;
       S.srcs.push({ id: s.id || newSrcId(), kind: 'files', name: s.name || ((MOBILE ? '导入的 ' : '拖入的 ') + list.length + ' 个文件'), files: list, enabled: s.enabled !== false, writable: false, prefix: s.prefix || '' });
     }
+  }
+  return true;
+}
+
+(async function init() {
+ try {
+  $('#modal-x').addEventListener('click', () => Modal.close()); $('#modal-bg').addEventListener('click', () => Modal.close());
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) Modal.close(); });
+  /* 书架上的右键菜单也要能用 Esc 关掉：抓在捕获阶段，先关菜单，别顺手把阅读面板也关了 */
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && openMenuState) { e.preventDefault(); e.stopPropagation(); closeMenu(); }
+  }, true);
+  initTooltips(); Reader.bind(); bindShelf();
+  applyShelfTheme();
+  // 恢复书架来源。存储没读出来（不是「没有来源」）就先按空书架画，并在后台补读一次，
+  // 免得慢设备上开局那两秒把已有书库显示成「还没有来源」
+  if (!(await restoreSources())) {
+    Toast.show('本机存储读取较慢，书库正在重试…', { icon: 'info', dur: 3600 });
+    setTimeout(async () => {
+      try {
+        if (await restoreSources()) { syncPrimary(); renderShelf(); scheduleReconcile(); }
+        else Toast.show('书库还没读出来，可点设置里的「重新扫描」再试', { icon: 'info', dur: 5000 });
+      } catch (e) { console.warn('[纸页] 补读来源失败', e); }
+    }, 4000);
   }
   // 手机上很多 txt 被系统标成 application/octet-stream，accept 过滤会让文件在选择器里直接消失；改为不过滤，选完再校验扩展名
   if (MOBILE) $('#file-pick-files').removeAttribute('accept');
@@ -11970,7 +12064,7 @@ const SelfTest = {
 };
 
   /* 调试/自动化入口：window.Zhijian（给控制台和自动化脚本用，不参与任何界面逻辑） */
-  window.Zhijian = { S, Lib, Reader, Store, Stats, Sel, scan, renderShelf, indexAll, CAP, applySettings, applyBgImage, codeOf, readCode, useFilesSource, openDirectory, addDirSource, addFilesSource, saveSrcs, syncPrimary, applyShelfTheme, reset: resetApp,
+  window.Zhijian = { S, Lib, Reader, Store, Stats, Sel, scan, renderShelf, indexAll, CAP, applySettings, applyBgImage, codeOf, readCode, useFilesSource, openDirectory, addDirSource, addFilesSource, saveSrcs, syncPrimary, applyShelfTheme, SrWorker, idb, restoreSources, reset: resetApp,
     /* 自检入口：?selftest 自动跑一遍，或者在控制台 Zhijian.selftest() 随手跑 */
     selftest: () => SelfTest.run().then((r) => SelfTest.report(r)) };
   if (/[?&]selftest(=|&|$)/.test(location.search)) SelfTest.run().then((r) => SelfTest.report(r));

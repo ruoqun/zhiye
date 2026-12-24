@@ -3,10 +3,13 @@ const idb = {
   db: null,
   open() { return new Promise((res, rej) => { if (this.db) return res(this.db); const r = indexedDB.open('zhijian-reader', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { this.db = r.result; res(this.db); }; r.onerror = () => rej(r.error); }); },
   race(p, t = 1200) { return Promise.race([p, new Promise((res) => setTimeout(() => res(null), t))]); },
-  async get(k) {
+  /* 读的返回值有三种，别混：有值 / undefined（这条记录确实不存在）/ null（没读成功）。
+     以前超时和「没有」都返回 null，调用方一律当空处理 —— 慢设备上数据库还没打开完，
+     书架就凭空变空了。get 只负责如实报告，要不要重试由调用方决定 */
+  async get(k, wait = 1200) {
     try {
-      const db = await this.race(this.open()); if (!db) return null;
-      return await this.race(new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }));
+      const db = await this.race(this.open(), Math.max(wait, 1200)); if (!db) return null;
+      return await this.race(new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }), wait);
     } catch (e) { return null; }
   },
   /* 写入必须「失败着回来」。配额超限、页面切到后台、数据库被回收时，

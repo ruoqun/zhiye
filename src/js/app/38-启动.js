@@ -10,26 +10,38 @@ function bootFail(err) {
 }
 const resetApp = () => { if (typeof window.__zjReset === 'function') window.__zjReset(); else location.reload(); };
 window.addEventListener('error', (e) => { if (!booted && e.error) bootFail(e.error); });
-window.addEventListener('unhandledrejection', (e) => { if (!booted) bootFail(e.reason); });
+/* 启动完成后的异步链上没人接的异常，以前只在控制台留一行 —— 用户看到的是「点了没反应」。
+   这里给一条提示，同一句话一分钟内只提示一次，免得刷屏 */
+let lastRejAt = 0, lastRejMsg = '';
+window.addEventListener('unhandledrejection', (e) => {
+  if (!booted) { bootFail(e.reason); return; }
+  const msg = (e.reason && (e.reason.message || e.reason.name)) || String(e.reason || '未知错误');
+  console.warn('[纸页] 未处理的异步错误', e.reason);
+  if (msg === lastRejMsg && Date.now() - lastRejAt < 60000) return;
+  lastRejAt = Date.now(); lastRejMsg = msg;
+  try { Toast.show('有一步没走完：' + msg, { icon: 'info', dur: 4200 }); } catch (err) { /* 提示本身失败就算了 */ }
+});
 
-(async function init() {
- try {
-  $('#modal-x').addEventListener('click', () => Modal.close()); $('#modal-bg').addEventListener('click', () => Modal.close());
-  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) Modal.close(); });
-  /* 书架上的右键菜单也要能用 Esc 关掉：抓在捕获阶段，先关菜单，别顺手把阅读面板也关了 */
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && openMenuState) { e.preventDefault(); e.stopPropagation(); closeMenu(); }
-  }, true);
-  initTooltips(); Reader.bind(); bindShelf();
-  applyShelfTheme();
-  // 恢复书架来源：优先读新结构（可多个），没有则迁移旧的单目录记录
-  const savedSrcs = await idb.get(SRC_KEY);
+/* 读本机存储：慢设备上首次打开数据库可能超过默认的 1.2 秒，那是「还没读出来」而不是「没有」。
+   读不到就再给 8 秒；仍读不到返回 null，由调用方决定提示与重试 ——
+   以前这里把 null 直接当空来源，书架凭空变空，用户以为书全丢了 */
+async function readStore(k) {
+  const v = await idb.get(k);
+  if (v !== null) return v;
+  return await idb.get(k, 8000);
+}
+/* 按存储恢复书架来源。返回 false 表示「存储没读出来」，不是「确实没有来源」 */
+async function restoreSources() {
+  S.srcs.length = 0;
+  const savedSrcs = await readStore(SRC_KEY);
+  if (savedSrcs === null) return false;
   if (Array.isArray(savedSrcs)) {
     for (const s of savedSrcs) {
       S.srcs.push({ id: s.id || newSrcId(), kind: 'dir', name: s.name || '文件夹', handle: s.handle, enabled: s.enabled !== false, writable: !!s.writable, prefix: s.prefix || '' });
     }
   } else {
-    const legacy = await idb.get('dir');
+    const legacy = await readStore('dir');
+    if (legacy === null) return false;
     if (legacy) S.srcs.push({ id: newSrcId(), kind: 'dir', name: legacy.name || '文件夹', handle: legacy, enabled: true, writable: true, prefix: '' });
   }
   for (const s of S.srcs) {
@@ -41,7 +53,8 @@ window.addEventListener('unhandledrejection', (e) => { if (!booted) bootFail(e.r
   }
   // 文件来源（手机端唯一可走的路）：把上次导入的 File 对象从 IndexedDB 读回来。
   // 读不回来的由 scan() 标成 broken，书架用横幅引导重新导入，书不会凭空消失。
-  const savedFiles = await idb.get(FILES_KEY);
+  const savedFiles = await readStore(FILES_KEY);
+  if (savedFiles === null) return false;
   if (Array.isArray(savedFiles)) {
     for (const s of savedFiles) {
       if (s.demo) continue;                     // 旧配置里的内置示例书来源：功能已移除
@@ -49,6 +62,30 @@ window.addEventListener('unhandledrejection', (e) => { if (!booted) bootFail(e.r
       if (!list.length) continue;
       S.srcs.push({ id: s.id || newSrcId(), kind: 'files', name: s.name || ((MOBILE ? '导入的 ' : '拖入的 ') + list.length + ' 个文件'), files: list, enabled: s.enabled !== false, writable: false, prefix: s.prefix || '' });
     }
+  }
+  return true;
+}
+
+(async function init() {
+ try {
+  $('#modal-x').addEventListener('click', () => Modal.close()); $('#modal-bg').addEventListener('click', () => Modal.close());
+  window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#modal').hidden) Modal.close(); });
+  /* 书架上的右键菜单也要能用 Esc 关掉：抓在捕获阶段，先关菜单，别顺手把阅读面板也关了 */
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && openMenuState) { e.preventDefault(); e.stopPropagation(); closeMenu(); }
+  }, true);
+  initTooltips(); Reader.bind(); bindShelf();
+  applyShelfTheme();
+  // 恢复书架来源。存储没读出来（不是「没有来源」）就先按空书架画，并在后台补读一次，
+  // 免得慢设备上开局那两秒把已有书库显示成「还没有来源」
+  if (!(await restoreSources())) {
+    Toast.show('本机存储读取较慢，书库正在重试…', { icon: 'info', dur: 3600 });
+    setTimeout(async () => {
+      try {
+        if (await restoreSources()) { syncPrimary(); renderShelf(); scheduleReconcile(); }
+        else Toast.show('书库还没读出来，可点设置里的「重新扫描」再试', { icon: 'info', dur: 5000 });
+      } catch (e) { console.warn('[纸页] 补读来源失败', e); }
+    }, 4000);
   }
   // 手机上很多 txt 被系统标成 application/octet-stream，accept 过滤会让文件在选择器里直接消失；改为不过滤，选完再校验扩展名
   if (MOBILE) $('#file-pick-files').removeAttribute('accept');
