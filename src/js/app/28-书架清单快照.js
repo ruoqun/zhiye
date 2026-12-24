@@ -3,6 +3,11 @@
    上次扫描的结果留一份在这里，开机照单画书架；只有「重新扫描」、增删来源、
    重新授权这类动作才真的读目录。目录里的新 txt 也就不会自己冒出来——这是刻意的。 */
 const SNAP_KEY = 'zhijian.shelf.snap.v1';
+/* File 写进 IndexedDB 是把内容整份拷进去。手机上带一本几百兆的漫画，再导入一本就可能撞配额，
+   克隆本身还要多吃一倍内存。超过门槛的不参与持久化：这一次照常能读能翻，
+   只是下次打开要重新导入（S.filesSaved 变成 false，界面本来就有这句提示） */
+const PERSIST_ONE = 512 * 1024 * 1024;    // 单本上限
+const PERSIST_ALL = 1024 * 1024 * 1024;   // 一整批的上限
 const dirSigOf = () => S.srcs.filter((s) => s.kind === 'dir').map((s) => `${s.id}|${s.prefix || ''}|${s.enabled ? 1 : 0}`).sort().join(',');
 function saveSnap(books) {
   const recs = []; const skip = new Set(S.cfg.hidden || []);
@@ -82,9 +87,19 @@ async function saveSrcs() {
   // 文件来源：把 File 对象直接交给浏览器保存（IndexedDB 走结构化克隆）。
   // 能不能在下次打开时读回来，取决于浏览器是复制内容还是只记路径——读不回的会在
   // scan() 里标成 broken，由书架横幅引导重新导入，不会静默消失。
-  const files = S.srcs.filter((s) => s.kind === 'files' && s.files && s.files.length)
-    .map((s) => ({ id: s.id, name: s.name, enabled: s.enabled, prefix: s.prefix, files: s.files.map((f) => ({ name: f.name, file: f.file })) }));
-  S.filesSaved = await idb.set(FILES_KEY, files);   // [] 也要写，避免删掉来源后残留
+  const files = []; let budget = PERSIST_ALL; let dropped = false;
+  for (const s of S.srcs) {
+    if (s.kind !== 'files' || !s.files || !s.files.length) continue;
+    const keep = [];
+    for (const f of s.files) {
+      const size = (f.file && f.file.size) || 0;
+      if (size > PERSIST_ONE || size > budget) { dropped = true; continue; }
+      budget -= size; keep.push({ name: f.name, file: f.file });
+    }
+    if (keep.length) files.push({ id: s.id, name: s.name, enabled: s.enabled, prefix: s.prefix, files: keep });
+  }
+  /* 有书因为太大没被记住，就不能说「记住了」：下次打开会少它们，横幅会引导重新导入 */
+  S.filesSaved = (await idb.set(FILES_KEY, files)) && !dropped;   // [] 也要写，避免删掉来源后残留
 }
 async function addDirSource(dir, { writable = false } = {}) {
   let same = null;
@@ -112,6 +127,15 @@ async function addFilesSource(files) {
     group.name = (MOBILE ? '导入的 ' : '拖入的 ') + group.files.length + ' 个文件';
   } else {
     S.srcs.push({ id: newSrcId(), kind: 'files', name: (MOBILE ? '导入的 ' : '拖入的 ') + files.length + ' 个文件', files, enabled: true, writable: false, prefix: '' });
+  }
+  /* 「移出书架」只往 hidden 里记一条 id；重新导入同名文件时 id 一模一样，扫描照样跳过 ——
+     用户明明又选了一次这个文件，书架却没有它。重新导入就是要它回来，顺手把这几条解开 */
+  {
+    const g = S.srcs.find((x) => x.kind === 'files' && x.files && x.files.some((f) => files.some((n) => n.name === f.name)));
+    const pre = (g && g.prefix) || '';
+    const back = new Set(files.map((f) => pre + 'file:' + f.name));
+    const hid = S.cfg.hidden;
+    if (Array.isArray(hid) && hid.some((x) => back.has(x))) { S.cfg.hidden = hid.filter((x) => !back.has(x)); Store.schedule(); }
   }
   syncPrimary();
   await saveSrcs();

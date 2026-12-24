@@ -12,7 +12,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 ORDER = ['test_selftest.py', 'test_render.py', 'test_table.py',
          'test_svg.py', 'test_toc.py', 'test_cols.py', 'test_anim.py', 'test_focus.py', 'test_shelf.py',
-         'test_restart.py', 'test_zipdamage.py', 'test_comic.py', 'test_guard.py']
+         'test_restart.py', 'test_zipdamage.py', 'test_comic.py', 'test_import.py', 'test_guard.py']
 
 # 缺了哪个就算哪个失败，不静默跳过
 missing = [n for n in ORDER if not os.path.exists(os.path.join(HERE, n))]

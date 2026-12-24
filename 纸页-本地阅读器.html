@@ -2802,7 +2802,7 @@ html.glass-refract:not([data-skin="mono"]) .rd-bar--bottom {
   <footer class="site-foot" id="site-foot">
     <span class="sf-lead">单文件本地阅读器 · 支持 EPUB / TXT · 运行时不联网</span>
     <span class="sf-lead-sm">单文件 · 离线</span>
-    <span class="sf-ver" data-ver>v2.32.2</span>
+    <span class="sf-ver" data-ver>v2.32.3</span>
   </footer>
 </div>
 
@@ -3252,25 +3252,40 @@ function likeBurst(btn) {
 const idb = {
   db: null,
   open() { return new Promise((res, rej) => { if (this.db) return res(this.db); const r = indexedDB.open('zhijian-reader', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => { this.db = r.result; res(this.db); }; r.onerror = () => rej(r.error); }); },
-  race(p) { return Promise.race([p, new Promise((res) => setTimeout(() => res(null), 1200))]); },
+  race(p, t = 1200) { return Promise.race([p, new Promise((res) => setTimeout(() => res(null), t))]); },
   async get(k) {
     try {
       const db = await this.race(this.open()); if (!db) return null;
       return await this.race(new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }));
     } catch (e) { return null; }
   },
-  async set(k, v) {
+  /* 写入必须「失败着回来」。配额超限、页面切到后台、数据库被回收时，
+     事务只发 onabort，oncomplete 和 onerror 都不发 —— 只等 oncomplete 就是永远等下去。
+     以前就是这样：手机上一写 File 撞配额，await saveSrcs() 卡死，后面的 scan() 永不执行，
+     书架没变化也没有任何提示，用户看到的就是「导入失败」。所以 onabort 一起接住，
+     再配一个兜底超时（写大文件本来就慢，给足 15 秒） */
+  async set(k, v, wait = 15000) {
     try {
       const db = await this.race(this.open()); if (!db) return false;
-      await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = res; t.onerror = () => rej(t.error); });
-      return true;
+      const ok = await this.race(new Promise((res, rej) => {
+        const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k);
+        t.oncomplete = () => res(true);
+        t.onabort = () => rej(t.error || new Error('aborted'));
+        t.onerror = () => rej(t.error || new Error('error'));
+      }), wait);
+      return ok === true;
     } catch (e) { return false; }
   },
   async del(k) {
     try {
       const db = await this.race(this.open()); if (!db) return false;
-      await new Promise((res, rej) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k); t.oncomplete = res; t.onerror = () => rej(t.error); });
-      return true;
+      const ok = await this.race(new Promise((res, rej) => {
+        const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').delete(k);
+        t.oncomplete = () => res(true);
+        t.onabort = () => rej(t.error || new Error('aborted'));
+        t.onerror = () => rej(t.error || new Error('error'));
+      }), 6000);
+      return ok === true;
     } catch (e) { return false; }
   },
   /* 字体文件动辄十几兆，别用 1.2 秒的 race 卡它 */
@@ -3521,7 +3536,7 @@ const IDENT_SHOW = { seal: '印章字', text: '名称与副标题', stats: '头�
 /* ---------- 版本：只有内置常量这一个来源 ---------- */
 const REPO = 'ruoqun/zhiye';                     // 纸页自己的仓库（fork 自纸湖，但这里是它的家）
 const REPO_URL = 'https://github.com/' + REPO;
-const APP_VER = '2.32.2';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
+const APP_VER = '2.32.3';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
 const verText = () => 'v' + APP_VER;
 /* 界面上的 [data-ver] 全是纯文本（页脚一个 span、设置里一个按钮），不指向任何外部地址。
    以前这里会把版本号链到上游仓库的 releases —— 纸页是本地 fork，点下去却在别人的项目里，
@@ -4198,6 +4213,7 @@ const Stats = {
 };
 /* 更新日志：设置里点版本号弹这一段。发新版时在最前面加一条就行 */
 const CHANGELOG = [
+  ['2.32.3', '手机上导入不再卡住', '写 IndexedDB 的事务被 abort 时（配额、切后台）导入会静默卡死、书架没书；现在失败着返回，书照样上架并提示下次重新导入；重新导入同名书不再被移出记录吞掉'],
   ['2.32.2', '图片书自己改用滚动', '长图在左右分页里会被一屏裁断，图片书这次直接用上下滚动并提示一句；设置不动，换回普通书还是分页'],
   ['2.32.1', '漫画的图能放大了', '图片书与长条图以前被 58vh 按高度卡住，800×12000 的一页缩成几十像素宽的一条，现在按版心宽铺满、高度不设上限；普通插图仍守 58vh'],
   ['2.32.0', '图片书（漫画）能看了', '整本都是整页图的 epub 以前并成一章、最后当场崩，现在每页一章、按页翻，目录也能跳；spine 只写一节的文字书按目录补齐'],
@@ -7707,6 +7723,11 @@ const FILES_KEY = 'zhijian.filesrcs.v1';   // 文件来源（File 对象）单�
    上次扫描的结果留一份在这里，开机照单画书架；只有「重新扫描」、增删来源、
    重新授权这类动作才真的读目录。目录里的新 txt 也就不会自己冒出来——这是刻意的。 */
 const SNAP_KEY = 'zhijian.shelf.snap.v1';
+/* File 写进 IndexedDB 是把内容整份拷进去。手机上带一本几百兆的漫画，再导入一本就可能撞配额，
+   克隆本身还要多吃一倍内存。超过门槛的不参与持久化：这一次照常能读能翻，
+   只是下次打开要重新导入（S.filesSaved 变成 false，界面本来就有这句提示） */
+const PERSIST_ONE = 512 * 1024 * 1024;    // 单本上限
+const PERSIST_ALL = 1024 * 1024 * 1024;   // 一整批的上限
 const dirSigOf = () => S.srcs.filter((s) => s.kind === 'dir').map((s) => `${s.id}|${s.prefix || ''}|${s.enabled ? 1 : 0}`).sort().join(',');
 function saveSnap(books) {
   const recs = []; const skip = new Set(S.cfg.hidden || []);
@@ -7786,9 +7807,19 @@ async function saveSrcs() {
   // 文件来源：把 File 对象直接交给浏览器保存（IndexedDB 走结构化克隆）。
   // 能不能在下次打开时读回来，取决于浏览器是复制内容还是只记路径——读不回的会在
   // scan() 里标成 broken，由书架横幅引导重新导入，不会静默消失。
-  const files = S.srcs.filter((s) => s.kind === 'files' && s.files && s.files.length)
-    .map((s) => ({ id: s.id, name: s.name, enabled: s.enabled, prefix: s.prefix, files: s.files.map((f) => ({ name: f.name, file: f.file })) }));
-  S.filesSaved = await idb.set(FILES_KEY, files);   // [] 也要写，避免删掉来源后残留
+  const files = []; let budget = PERSIST_ALL; let dropped = false;
+  for (const s of S.srcs) {
+    if (s.kind !== 'files' || !s.files || !s.files.length) continue;
+    const keep = [];
+    for (const f of s.files) {
+      const size = (f.file && f.file.size) || 0;
+      if (size > PERSIST_ONE || size > budget) { dropped = true; continue; }
+      budget -= size; keep.push({ name: f.name, file: f.file });
+    }
+    if (keep.length) files.push({ id: s.id, name: s.name, enabled: s.enabled, prefix: s.prefix, files: keep });
+  }
+  /* 有书因为太大没被记住，就不能说「记住了」：下次打开会少它们，横幅会引导重新导入 */
+  S.filesSaved = (await idb.set(FILES_KEY, files)) && !dropped;   // [] 也要写，避免删掉来源后残留
 }
 async function addDirSource(dir, { writable = false } = {}) {
   let same = null;
@@ -7816,6 +7847,15 @@ async function addFilesSource(files) {
     group.name = (MOBILE ? '导入的 ' : '拖入的 ') + group.files.length + ' 个文件';
   } else {
     S.srcs.push({ id: newSrcId(), kind: 'files', name: (MOBILE ? '导入的 ' : '拖入的 ') + files.length + ' 个文件', files, enabled: true, writable: false, prefix: '' });
+  }
+  /* 「移出书架」只往 hidden 里记一条 id；重新导入同名文件时 id 一模一样，扫描照样跳过 ——
+     用户明明又选了一次这个文件，书架却没有它。重新导入就是要它回来，顺手把这几条解开 */
+  {
+    const g = S.srcs.find((x) => x.kind === 'files' && x.files && x.files.some((f) => files.some((n) => n.name === f.name)));
+    const pre = (g && g.prefix) || '';
+    const back = new Set(files.map((f) => pre + 'file:' + f.name));
+    const hid = S.cfg.hidden;
+    if (Array.isArray(hid) && hid.some((x) => back.has(x))) { S.cfg.hidden = hid.filter((x) => !back.has(x)); Store.schedule(); }
   }
   syncPrimary();
   await saveSrcs();
