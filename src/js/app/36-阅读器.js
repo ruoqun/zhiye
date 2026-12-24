@@ -1566,6 +1566,36 @@ const Reader = {
   },
 
   /* ---------- 朗读 ---------- */
+  /* 语音合成的失败要说人话。这些码是规范里的 error 值，直接甩给用户全是英文 */
+  ttsWhy(code) {
+    const M = {
+      'not-allowed': '浏览器不让这次朗读出声，先点一下正文、再点朗读',
+      'audio-busy': '有一个页面正占着声音输出',
+      'audio-hardware': '这台设备没有可用的声音输出',
+      network: '语音合成需要联网，这个页面是离线的',
+      'synthesis-unavailable': '这台设备没有可用的语音合成引擎',
+      'synthesis-failed': '语音合成失败了',
+      'language-unavailable': '没有这本书语言的语音包',
+      'voice-unavailable': '选定的音色不在这台设备上',
+      'text-too-long': '这一段太长，语音合成读不了',
+    };
+    return M[code] || ('语音合成报错：' + (code || '未知原因'));
+  },
+  /* 起播看门狗：speak() 只是把话交给浏览器。没装语音包、系统 TTS 服务被杀、
+     不在用户手势里调用时，它既不触发 onstart 也不触发 onerror ——
+     界面已经切成「正在朗读」，用户只看到图标亮着，一点声音都没有，而且永远不会停。
+     4 秒还没起播就认定它哑了，说清原因并把图标收回去 */
+  watchQuiet(u, what) {
+    const T = this.tts; clearTimeout(T.mute);
+    T.mute = setTimeout(() => {
+      if (T.utt !== u) return;                    // 已经换成下一段了，不是这一段的锅
+      let speaking = false;
+      try { speaking = speechSynthesis.speaking; } catch (e) { speaking = false; }
+      if (speaking) return;                       // 真在念，只是 onstart 来得晚
+      this.stopTTS();
+      Toast.show(`朗读没有出声：${what}，可以在设置里换一个音色再试`, { icon: 'info', dur: 5200 });
+    }, 4000);
+  },
   startTTS() {
     const R = this; const T = R.tts;
     if (!('speechSynthesis' in window)) { Toast.show('当前浏览器不支持语音朗读', { icon: 'info' }); return; }
@@ -1593,15 +1623,23 @@ const Reader = {
         if (R.ci < d.chapters.length - 1) { R.loadChapter(R.ci + 1, 0); return; }
         R.stopTTS(); Toast.show('朗读结束'); return;
       }
-      const ch = T.chunks[T.qi++]; const u = new SpeechSynthesisUtterance(ch.text); T.utt = u;
+      const ch = T.chunks[T.qi++];
+      /* 段落表在换章、过滤、重新排版时会被换掉，而 chunks 记的是旧下标。
+         以前这里会拿一个 undefined 去读 .el，异常冒出 speakNext，朗读就此静默停住 */
+      if (!R.paras[ch.pi]) { R.stopTTS(); Toast.show('朗读停在一处找不到的段落，已回到正文开头', { icon: 'info' }); return; }
+      const u = new SpeechSynthesisUtterance(ch.text); T.utt = u;
+      R.watchQuiet(u, T.voice ? '这台设备的语音合成没有响应' : '没找到可用音色');
       /* 没指定音色时跟随正文语言：一本英文书用 zh-CN 音色念出来是逐字母念的中式怪调。
          lang 取自开书时挂在 #r-flow 上的值（EPUB 的 dc:language，TXT 兜底 zh-Hans） */
       const flowLang = ($('#r-flow') && $('#r-flow').getAttribute('lang')) || 'zh-CN';
       u.lang = T.voice ? T.voice.lang : flowLang; if (T.voice) u.voice = T.voice; u.rate = S.cfg.settings.ttsRate;
-      u.onstart = () => { if (!T.active) return; const p = R.paras[ch.pi]; $$('#r-flow p.is-speaking').forEach((x) => x.classList.remove('is-speaking')); (p.el || p.node.parentNode).classList.add('is-speaking');
+      u.onstart = () => { clearTimeout(T.mute); if (!T.active) return; const p = R.paras[ch.pi]; if (!p) return; $$('#r-flow p.is-speaking').forEach((x) => x.classList.remove('is-speaking')); (p.el || p.node.parentNode).classList.add('is-speaking');
         if (R.mode() === 'page') { const pg = R.pageOf(p, 0); if (pg !== R.page && !R.ttsUserMoved) { R.page = pg; R.offset = R.pageStart(pg); R.applyPage(); R.savePos(); } } };
-      u.onend = () => { if (T.active) speakNext(); };
-      u.onerror = (e) => { if (T.active && e.error !== 'interrupted' && e.error !== 'canceled') { R.stopTTS(); Toast.show('朗读中断：' + (e.error || '未知错误'), { icon: 'info' }); } };
+      u.onend = () => { clearTimeout(T.mute); if (T.active) speakNext(); };
+      u.onerror = (e) => {
+        clearTimeout(T.mute);
+        if (T.active && e.error !== 'interrupted' && e.error !== 'canceled') { R.stopTTS(); Toast.show('朗读中断：' + R.ttsWhy(e.error), { icon: 'info' }); }
+      };
       synth.speak(u);
     };
     T.speakNext = speakNext; speakNext();
@@ -1609,7 +1647,7 @@ const Reader = {
   },
   stopTTS() {
     const R = this; const T = R.tts; if (!T.active) { $('#tts-swap').dataset.state = 'a'; return; }
-    T.active = false; clearInterval(T.resume); try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+    T.active = false; clearInterval(T.resume); clearTimeout(T.mute); try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
     $$('#r-flow p.is-speaking').forEach((x) => x.classList.remove('is-speaking'));
     $('#tts-swap').dataset.state = 'a'; R.updateUI();
   },
@@ -1617,7 +1655,11 @@ const Reader = {
     if (!('speechSynthesis' in window)) { Toast.show('当前浏览器不支持语音朗读', { icon: 'info' }); return; }
     this.stopTTS(); const u = new SpeechSynthesisUtterance(text);
     u.lang = (($('#r-flow') && $('#r-flow').getAttribute('lang')) || 'zh-CN');   // 同上：单段朗读也认正文语言
-    u.rate = S.cfg.settings.ttsRate; speechSynthesis.cancel(); speechSynthesis.speak(u);
+    u.rate = S.cfg.settings.ttsRate;
+    this.tts.utt = u; this.watchQuiet(u, '这台设备的语音合成没有响应');
+    u.onstart = () => { clearTimeout(this.tts.mute); };
+    u.onend = () => { clearTimeout(this.tts.mute); };
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
   },
 
   /* ---------- 自动翻页 / 定时 ---------- */

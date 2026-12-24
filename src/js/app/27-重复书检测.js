@@ -85,6 +85,9 @@ async function scan({ quiet = false } = {}) {
   const entries = [];
   const srcs = activeSrcs();
   let abort = false;
+  /* 这一次没能读到的来源（权限掉了、句柄丢了）。它们原有的书不能算「被删掉」——
+     以前手点一次「重新扫描」，书架就凭空少一批，还以为文件被删了 */
+  const noPerm = [];
   for (const s of srcs) {
     try {
       if (s.kind === 'dir' && s.handle) {
@@ -92,12 +95,15 @@ async function scan({ quiet = false } = {}) {
         try { perm = await s.handle.queryPermission({ mode: s.writable ? 'readwrite' : 'read' }); } catch (e) { perm = 'granted'; }
         if (perm === 'prompt' && s.writable) { try { perm = await s.handle.queryPermission({ mode: 'read' }); } catch (e) { /* ignore */ } }
         // 静默核对时权限掉了就整轮作废：不然会把整个书架当成「文件都没了」
-        if (perm !== 'granted') { if (quiet) { abort = true; break; } s.needsAuth = true; continue; }
+        if (perm !== 'granted') { if (quiet) { abort = true; break; } s.needsAuth = true; noPerm.push(s); continue; }
         s.needsAuth = false;
         const list = await Lib.scanDir(s.handle, s.prefix || '');
-        for (const e of list) entries.push(e);
+        for (const e of list) entries.push({ srcId: s.id, ...e });
+      } else if (s.kind === 'dir' && !s.handle) {
+        /* 句柄没能从存储里恢复（换了浏览器、清了站点数据）：书还在书架上，只是这次读不到 */
+        s.needsAuth = true; noPerm.push(s);
       } else if (s.kind === 'files' && s.files) {
-        for (const f of s.files) entries.push({ id: s.prefix + 'file:' + f.name, name: f.name, file: f.file });
+        for (const f of s.files) entries.push({ id: s.prefix + 'file:' + f.name, name: f.name, file: f.file, srcId: s.id });
       }
     } catch (e) { if (quiet) { abort = true; break; } Toast.show('扫描失败：' + (e.message || e.name), { icon: 'info' }); }
   }
@@ -121,15 +127,27 @@ async function scan({ quiet = false } = {}) {
       const srcName = key.includes('/') ? key.split('/')[0] : '';
       if (it.broken) {
         const prev = S.cfg.books[key] || {};
-        books.set(key, { id: key, name: it.e.name, title: cleanTitle(it.e.name), size: prev.size || 0, mtime: 0, handle: it.e.handle, file: it.e.file, broken: true, src: srcName });
+        books.set(key, { id: key, name: it.e.name, title: cleanTitle(it.e.name), size: prev.size || 0, mtime: 0, handle: it.e.handle, file: it.e.file, broken: true, src: srcName, srcId: it.e.srcId });
         continue;
       }
-      books.set(key, { id: key, name: it.e.name, title: cleanTitle(it.e.name), size: it.size, mtime: it.mtime, handle: it.e.handle, file: it.e.file, src: srcName });
+      books.set(key, { id: key, name: it.e.name, title: cleanTitle(it.e.name), size: it.size, mtime: it.mtime, handle: it.e.handle, file: it.e.file, src: srcName, srcId: it.e.srcId });
     }
     if (i % 200 === 0) { const s = $('.scan-line span'); if (s) { s.textContent = s.dataset.text = `正在翻找书页… 已找到 ${books.size} 本`; } }
   }
   let metaLost = 0;
   for (const b of books.values()) { const c = bookCfg(b.id); if (b.broken) continue; if (c.size && c.size !== b.size) { c.indexing = true; delete c.meta; metaLost++; } c.size = b.size; }
+  /* 没读到的来源：把它原有的书原样留在书架上（标成需要授权）。
+     旧快照里的书没有 srcId，就退回按来源前缀认 —— 宁可多留，也别误删 */
+  if (noPerm.length) {
+    const holdIds = new Set(noPerm.map((s) => s.id));
+    const holdPrefix = noPerm.map((s) => s.prefix || '');
+    for (const [id, b] of prevBooks) {
+      if (books.has(id)) continue;
+      const hit = b.srcId ? holdIds.has(b.srcId) : holdPrefix.some((p) => id.startsWith(p));
+      if (!hit) continue;
+      books.set(id, { ...b, srcId: b.srcId || '' });
+    }
+  }
   const diff = diffBooks(prevBooks, books);
   // 静默核对时拿到空清单，多半是权限掉了一角或读盘抖了一下：宁可不动，也别把书架清空
   if (quiet && !books.size && prevBooks.size) return;
@@ -151,6 +169,7 @@ async function scan({ quiet = false } = {}) {
   }
   saveSnap(books);
   renderShelf(); Store.schedule();
+  if (noPerm.length) Toast.show(`${noPerm.length} 个文件夹这次没读到（多半是权限过期），里面的书先留在书架上；到设置里点「授权」就能继续读`, { icon: 'info', dur: 5200 });
   indexAll();
 }
 /* 前后两份书单的差别：新增 / 少了 / 大小变了（含从好变坏） */

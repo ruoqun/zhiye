@@ -30,6 +30,26 @@ async function readStore(k) {
   if (v !== null) return v;
   return await idb.get(k, 8000);
 }
+/* 存储是否受保护。'granted' 才是浏览器承诺不因空间紧张回收本站数据 */
+const PERSIST_HINT_KEY = 'zhijian.persistHinted.v1';
+async function askPersist() {
+  try {
+    if (!navigator.storage || !navigator.storage.persist) { S.persist = 'unknown'; return; }
+    if (await navigator.storage.persisted()) { S.persist = 'granted'; return; }
+    S.persist = (await navigator.storage.persist()) ? 'granted' : 'denied';
+  } catch (e) { S.persist = 'unknown'; return; }
+  if (S.persist !== 'granted') {
+    /* 只提一次：这句话每次开都弹就成了噪音，反而让人以为出错了 */
+    let hinted = false;
+    try { hinted = !!localStorage.getItem(PERSIST_HINT_KEY); } catch (e) { hinted = true; }   // 存储写不进去就别再提示
+    if (!hinted) {
+      try { localStorage.setItem(PERSIST_HINT_KEY, '1'); } catch (e) { /* ignore */ }
+      /* 停留控制在 3 秒内：启动完成后不该有长定时器，守门测试盯着这一条 */
+      Toast.show('浏览器没把本站存储设为受保护，空间紧张时可能清掉书库；加到主屏幕会稳一些', { icon: 'info', dur: 2600 });
+    }
+  }
+}
+
 /* 按存储恢复书架来源。返回 false 表示「存储没读出来」，不是「确实没有来源」 */
 async function restoreSources() {
   S.srcs.length = 0;
@@ -100,6 +120,10 @@ async function restoreSources() {
   const bootFallback = $('#boot-fallback'); if (bootFallback) bootFallback.hidden = true;
   const wrapEl = $('#wrap'); if (wrapEl) wrapEl.hidden = false;   // 看门狗若抢先显示过兜底页，这里收回
   $('#search-input').value = ''; S.query = '';
+  /* 手机浏览器在存储吃紧时会直接清掉 IndexedDB：书库、进度、设置一起没。
+     申请持久化不会弹窗（Chrome 按站点黏度自己决定给不给），拿到之后就不会被自动回收。
+     以前这里一句都没申请，用户看到的是「用了几天的书库突然空了」 */
+  askPersist();
   // 刷新时先照上次的清单画书架（不读目录、不重建索引）；只有清单对不上来源时才真扫一次
   if (!S.srcs.length) renderShelf();
   else if (restoreSnap(await idb.get(SNAP_KEY))) { renderShelf(); scheduleReconcile(); }

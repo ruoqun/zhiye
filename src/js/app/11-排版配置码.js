@@ -110,7 +110,7 @@ function syncCodeField() {
 const S = {
   cfg: JSON.parse(JSON.stringify(DEFAULTS)),
   books: new Map(), dir: null, dirName: '', pendingDir: null, writable: false, source: null, files: null,
-  srcs: [], srcSeq: 0, filesSaved: true, broken: 0,
+  srcs: [], srcSeq: 0, filesSaved: true, broken: 0, persist: 'unknown',
   query: '', scanning: false, indexing: false, readTimer: 0, cfgReady: false, modeSeen: null, snapAt: 0,
   cwd: '', colId: null, tag: null, page: 1, pageKey: '', dups: [],
   fs: { q: '', seq: 0, status: 'idle', running: false, done: 0, total: 0, hits: 0, skipped: 0, skips: [], books: new Map(), expanded: new Set() },

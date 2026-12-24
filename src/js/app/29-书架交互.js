@@ -458,7 +458,7 @@ function settingsBodyHTML(sh) {
     <div class="keys"><span><span class="kbd">/</span></span><div>聚焦搜索框</div><span><span class="kbd">Esc</span></span><div>清空搜索 / 关闭弹窗</div><span><span class="kbd">←</span> <span class="kbd">→</span></span><div>阅读时翻页（更多快捷键见阅读器「更多 → 快捷键」）</div></div>
     <h4>关于</h4>
     <div class="set-list">
-      <div class="set-item">${ic('eye')}<div class="set-item-text"><b>数据存在哪</b><span>书架、进度、排版设置都只在这台设备上</span></div><b class="set-num">本机</b></div>
+      <div class="set-item">${ic('eye')}<div class="set-item-text"><b>数据存在哪</b><span>书架、进度、排版设置都只在这台设备上；${S.persist === 'granted' ? '浏览器已承诺不因空间紧张清理本站数据' : '浏览器可能在本机空间紧张时清掉它们，把这个页面加到主屏幕会更稳'}</span></div><b class="set-num">${S.persist === 'granted' ? '本机 · 受保护' : (S.persist === 'unknown' ? '本机' : '本机 · 可能被清理')}</b></div>
       <div class="set-item">${ic('monitor')}<div class="set-item-text"><b>浏览器能力</b><span>${CAP.ok ? '配色与划词高亮需要的三项特性都在' : '缺 ' + esc(CAP.miss.join('、')) + '；升级浏览器即可恢复'}</span></div><b class="set-num">${CAP.ok ? '完整' : '降级'}</b></div>
       <div class="set-item">${ic('info')}<div class="set-item-text"><b>版本与许可</b><span>AGPL-3.0 开源，由「纸湖」改造</span></div><button class="set-ver" type="button" data-act="changelog" data-ver title="查看更新日志">${esc(verText())}</button></div>
       <div class="set-item">${ic('folder')}<div class="set-item-text"><b>项目仓库</b><span>源码、更新日志与 tests/ 回归脚本</span></div><button class="set-ver" type="button" data-act="repo" title="在浏览器里打开">${esc(REPO)}</button></div>

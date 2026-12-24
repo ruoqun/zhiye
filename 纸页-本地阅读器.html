@@ -2802,7 +2802,7 @@ html.glass-refract:not([data-skin="mono"]) .rd-bar--bottom {
   <footer class="site-foot" id="site-foot">
     <span class="sf-lead">单文件本地阅读器 · 支持 EPUB / TXT · 运行时不联网</span>
     <span class="sf-lead-sm">单文件 · 离线</span>
-    <span class="sf-ver" data-ver>v2.32.4</span>
+    <span class="sf-ver" data-ver>v2.32.5</span>
   </footer>
 </div>
 
@@ -3565,7 +3565,7 @@ const IDENT_SHOW = { seal: '印章字', text: '名称与副标题', stats: '头�
 /* ---------- 版本：只有内置常量这一个来源 ---------- */
 const REPO = 'ruoqun/zhiye';                     // 纸页自己的仓库（fork 自纸湖，但这里是它的家）
 const REPO_URL = 'https://github.com/' + REPO;
-const APP_VER = '2.32.4';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
+const APP_VER = '2.32.5';   // 唯一来源：改版本号只改这里 + 页脚文本 + CHANGELOG 首条
 const verText = () => 'v' + APP_VER;
 /* 界面上的 [data-ver] 全是纯文本（页脚一个 span、设置里一个按钮），不指向任何外部地址。
    以前这里会把版本号链到上游仓库的 releases —— 纸页是本地 fork，点下去却在别人的项目里，
@@ -3936,7 +3936,7 @@ function syncCodeField() {
 const S = {
   cfg: JSON.parse(JSON.stringify(DEFAULTS)),
   books: new Map(), dir: null, dirName: '', pendingDir: null, writable: false, source: null, files: null,
-  srcs: [], srcSeq: 0, filesSaved: true, broken: 0,
+  srcs: [], srcSeq: 0, filesSaved: true, broken: 0, persist: 'unknown',
   query: '', scanning: false, indexing: false, readTimer: 0, cfgReady: false, modeSeen: null, snapAt: 0,
   cwd: '', colId: null, tag: null, page: 1, pageKey: '', dups: [],
   fs: { q: '', seq: 0, status: 'idle', running: false, done: 0, total: 0, hits: 0, skipped: 0, skips: [], books: new Map(), expanded: new Set() },
@@ -4242,6 +4242,7 @@ const Stats = {
 };
 /* 更新日志：设置里点版本号弹这一段。发新版时在最前面加一条就行 */
 const CHANGELOG = [
+  ['2.32.5', '朗读哑了、文件夹失权、存储被清，都先说一声', '语音合成不出声时 4 秒内自动停下并说明原因；文件夹权限过期不再让书架少一批书；启动时申请持久化存储，避免手机浏览器把书库清掉'],
   ['2.32.4', '卡住不动的地方都改成了会说话', '慢存储启动书架不再凭空变空、Worker 不回话检索不再无限转圈、开书与排版出错不再停在「正在翻开…」而是写明原因并给一条回书架的路'],
   ['2.32.3', '手机上导入不再卡住', '写 IndexedDB 的事务被 abort 时（配额、切后台）导入会静默卡死、书架没书；现在失败着返回，书照样上架并提示下次重新导入；重新导入同名书不再被移出记录吞掉'],
   ['2.32.2', '图片书自己改用滚动', '长图在左右分页里会被一屏裁断，图片书这次直接用上下滚动并提示一句；设置不动，换回普通书还是分页'],
@@ -7606,6 +7607,9 @@ async function scan({ quiet = false } = {}) {
   const entries = [];
   const srcs = activeSrcs();
   let abort = false;
+  /* 这一次没能读到的来源（权限掉了、句柄丢了）。它们原有的书不能算「被删掉」——
+     以前手点一次「重新扫描」，书架就凭空少一批，还以为文件被删了 */
+  const noPerm = [];
   for (const s of srcs) {
     try {
       if (s.kind === 'dir' && s.handle) {
@@ -7613,12 +7617,15 @@ async function scan({ quiet = false } = {}) {
         try { perm = await s.handle.queryPermission({ mode: s.writable ? 'readwrite' : 'read' }); } catch (e) { perm = 'granted'; }
         if (perm === 'prompt' && s.writable) { try { perm = await s.handle.queryPermission({ mode: 'read' }); } catch (e) { /* ignore */ } }
         // 静默核对时权限掉了就整轮作废：不然会把整个书架当成「文件都没了」
-        if (perm !== 'granted') { if (quiet) { abort = true; break; } s.needsAuth = true; continue; }
+        if (perm !== 'granted') { if (quiet) { abort = true; break; } s.needsAuth = true; noPerm.push(s); continue; }
         s.needsAuth = false;
         const list = await Lib.scanDir(s.handle, s.prefix || '');
-        for (const e of list) entries.push(e);
+        for (const e of list) entries.push({ srcId: s.id, ...e });
+      } else if (s.kind === 'dir' && !s.handle) {
+        /* 句柄没能从存储里恢复（换了浏览器、清了站点数据）：书还在书架上，只是这次读不到 */
+        s.needsAuth = true; noPerm.push(s);
       } else if (s.kind === 'files' && s.files) {
-        for (const f of s.files) entries.push({ id: s.prefix + 'file:' + f.name, name: f.name, file: f.file });
+        for (const f of s.files) entries.push({ id: s.prefix + 'file:' + f.name, name: f.name, file: f.file, srcId: s.id });
       }
     } catch (e) { if (quiet) { abort = true; break; } Toast.show('扫描失败：' + (e.message || e.name), { icon: 'info' }); }
   }
@@ -7642,15 +7649,27 @@ async function scan({ quiet = false } = {}) {
       const srcName = key.includes('/') ? key.split('/')[0] : '';
       if (it.broken) {
         const prev = S.cfg.books[key] || {};
-        books.set(key, { id: key, name: it.e.name, title: cleanTitle(it.e.name), size: prev.size || 0, mtime: 0, handle: it.e.handle, file: it.e.file, broken: true, src: srcName });
+        books.set(key, { id: key, name: it.e.name, title: cleanTitle(it.e.name), size: prev.size || 0, mtime: 0, handle: it.e.handle, file: it.e.file, broken: true, src: srcName, srcId: it.e.srcId });
         continue;
       }
-      books.set(key, { id: key, name: it.e.name, title: cleanTitle(it.e.name), size: it.size, mtime: it.mtime, handle: it.e.handle, file: it.e.file, src: srcName });
+      books.set(key, { id: key, name: it.e.name, title: cleanTitle(it.e.name), size: it.size, mtime: it.mtime, handle: it.e.handle, file: it.e.file, src: srcName, srcId: it.e.srcId });
     }
     if (i % 200 === 0) { const s = $('.scan-line span'); if (s) { s.textContent = s.dataset.text = `正在翻找书页… 已找到 ${books.size} 本`; } }
   }
   let metaLost = 0;
   for (const b of books.values()) { const c = bookCfg(b.id); if (b.broken) continue; if (c.size && c.size !== b.size) { c.indexing = true; delete c.meta; metaLost++; } c.size = b.size; }
+  /* 没读到的来源：把它原有的书原样留在书架上（标成需要授权）。
+     旧快照里的书没有 srcId，就退回按来源前缀认 —— 宁可多留，也别误删 */
+  if (noPerm.length) {
+    const holdIds = new Set(noPerm.map((s) => s.id));
+    const holdPrefix = noPerm.map((s) => s.prefix || '');
+    for (const [id, b] of prevBooks) {
+      if (books.has(id)) continue;
+      const hit = b.srcId ? holdIds.has(b.srcId) : holdPrefix.some((p) => id.startsWith(p));
+      if (!hit) continue;
+      books.set(id, { ...b, srcId: b.srcId || '' });
+    }
+  }
   const diff = diffBooks(prevBooks, books);
   // 静默核对时拿到空清单，多半是权限掉了一角或读盘抖了一下：宁可不动，也别把书架清空
   if (quiet && !books.size && prevBooks.size) return;
@@ -7672,6 +7691,7 @@ async function scan({ quiet = false } = {}) {
   }
   saveSnap(books);
   renderShelf(); Store.schedule();
+  if (noPerm.length) Toast.show(`${noPerm.length} 个文件夹这次没读到（多半是权限过期），里面的书先留在书架上；到设置里点「授权」就能继续读`, { icon: 'info', dur: 5200 });
   indexAll();
 }
 /* 前后两份书单的差别：新增 / 少了 / 大小变了（含从好变坏） */
@@ -8408,7 +8428,7 @@ function settingsBodyHTML(sh) {
     <div class="keys"><span><span class="kbd">/</span></span><div>聚焦搜索框</div><span><span class="kbd">Esc</span></span><div>清空搜索 / 关闭弹窗</div><span><span class="kbd">←</span> <span class="kbd">→</span></span><div>阅读时翻页（更多快捷键见阅读器「更多 → 快捷键」）</div></div>
     <h4>关于</h4>
     <div class="set-list">
-      <div class="set-item">${ic('eye')}<div class="set-item-text"><b>数据存在哪</b><span>书架、进度、排版设置都只在这台设备上</span></div><b class="set-num">本机</b></div>
+      <div class="set-item">${ic('eye')}<div class="set-item-text"><b>数据存在哪</b><span>书架、进度、排版设置都只在这台设备上；${S.persist === 'granted' ? '浏览器已承诺不因空间紧张清理本站数据' : '浏览器可能在本机空间紧张时清掉它们，把这个页面加到主屏幕会更稳'}</span></div><b class="set-num">${S.persist === 'granted' ? '本机 · 受保护' : (S.persist === 'unknown' ? '本机' : '本机 · 可能被清理')}</b></div>
       <div class="set-item">${ic('monitor')}<div class="set-item-text"><b>浏览器能力</b><span>${CAP.ok ? '配色与划词高亮需要的三项特性都在' : '缺 ' + esc(CAP.miss.join('、')) + '；升级浏览器即可恢复'}</span></div><b class="set-num">${CAP.ok ? '完整' : '降级'}</b></div>
       <div class="set-item">${ic('info')}<div class="set-item-text"><b>版本与许可</b><span>AGPL-3.0 开源，由「纸湖」改造</span></div><button class="set-ver" type="button" data-act="changelog" data-ver title="查看更新日志">${esc(verText())}</button></div>
       <div class="set-item">${ic('folder')}<div class="set-item-text"><b>项目仓库</b><span>源码、更新日志与 tests/ 回归脚本</span></div><button class="set-ver" type="button" data-act="repo" title="在浏览器里打开">${esc(REPO)}</button></div>
@@ -10969,6 +10989,36 @@ const Reader = {
   },
 
   /* ---------- 朗读 ---------- */
+  /* 语音合成的失败要说人话。这些码是规范里的 error 值，直接甩给用户全是英文 */
+  ttsWhy(code) {
+    const M = {
+      'not-allowed': '浏览器不让这次朗读出声，先点一下正文、再点朗读',
+      'audio-busy': '有一个页面正占着声音输出',
+      'audio-hardware': '这台设备没有可用的声音输出',
+      network: '语音合成需要联网，这个页面是离线的',
+      'synthesis-unavailable': '这台设备没有可用的语音合成引擎',
+      'synthesis-failed': '语音合成失败了',
+      'language-unavailable': '没有这本书语言的语音包',
+      'voice-unavailable': '选定的音色不在这台设备上',
+      'text-too-long': '这一段太长，语音合成读不了',
+    };
+    return M[code] || ('语音合成报错：' + (code || '未知原因'));
+  },
+  /* 起播看门狗：speak() 只是把话交给浏览器。没装语音包、系统 TTS 服务被杀、
+     不在用户手势里调用时，它既不触发 onstart 也不触发 onerror ——
+     界面已经切成「正在朗读」，用户只看到图标亮着，一点声音都没有，而且永远不会停。
+     4 秒还没起播就认定它哑了，说清原因并把图标收回去 */
+  watchQuiet(u, what) {
+    const T = this.tts; clearTimeout(T.mute);
+    T.mute = setTimeout(() => {
+      if (T.utt !== u) return;                    // 已经换成下一段了，不是这一段的锅
+      let speaking = false;
+      try { speaking = speechSynthesis.speaking; } catch (e) { speaking = false; }
+      if (speaking) return;                       // 真在念，只是 onstart 来得晚
+      this.stopTTS();
+      Toast.show(`朗读没有出声：${what}，可以在设置里换一个音色再试`, { icon: 'info', dur: 5200 });
+    }, 4000);
+  },
   startTTS() {
     const R = this; const T = R.tts;
     if (!('speechSynthesis' in window)) { Toast.show('当前浏览器不支持语音朗读', { icon: 'info' }); return; }
@@ -10996,15 +11046,23 @@ const Reader = {
         if (R.ci < d.chapters.length - 1) { R.loadChapter(R.ci + 1, 0); return; }
         R.stopTTS(); Toast.show('朗读结束'); return;
       }
-      const ch = T.chunks[T.qi++]; const u = new SpeechSynthesisUtterance(ch.text); T.utt = u;
+      const ch = T.chunks[T.qi++];
+      /* 段落表在换章、过滤、重新排版时会被换掉，而 chunks 记的是旧下标。
+         以前这里会拿一个 undefined 去读 .el，异常冒出 speakNext，朗读就此静默停住 */
+      if (!R.paras[ch.pi]) { R.stopTTS(); Toast.show('朗读停在一处找不到的段落，已回到正文开头', { icon: 'info' }); return; }
+      const u = new SpeechSynthesisUtterance(ch.text); T.utt = u;
+      R.watchQuiet(u, T.voice ? '这台设备的语音合成没有响应' : '没找到可用音色');
       /* 没指定音色时跟随正文语言：一本英文书用 zh-CN 音色念出来是逐字母念的中式怪调。
          lang 取自开书时挂在 #r-flow 上的值（EPUB 的 dc:language，TXT 兜底 zh-Hans） */
       const flowLang = ($('#r-flow') && $('#r-flow').getAttribute('lang')) || 'zh-CN';
       u.lang = T.voice ? T.voice.lang : flowLang; if (T.voice) u.voice = T.voice; u.rate = S.cfg.settings.ttsRate;
-      u.onstart = () => { if (!T.active) return; const p = R.paras[ch.pi]; $$('#r-flow p.is-speaking').forEach((x) => x.classList.remove('is-speaking')); (p.el || p.node.parentNode).classList.add('is-speaking');
+      u.onstart = () => { clearTimeout(T.mute); if (!T.active) return; const p = R.paras[ch.pi]; if (!p) return; $$('#r-flow p.is-speaking').forEach((x) => x.classList.remove('is-speaking')); (p.el || p.node.parentNode).classList.add('is-speaking');
         if (R.mode() === 'page') { const pg = R.pageOf(p, 0); if (pg !== R.page && !R.ttsUserMoved) { R.page = pg; R.offset = R.pageStart(pg); R.applyPage(); R.savePos(); } } };
-      u.onend = () => { if (T.active) speakNext(); };
-      u.onerror = (e) => { if (T.active && e.error !== 'interrupted' && e.error !== 'canceled') { R.stopTTS(); Toast.show('朗读中断：' + (e.error || '未知错误'), { icon: 'info' }); } };
+      u.onend = () => { clearTimeout(T.mute); if (T.active) speakNext(); };
+      u.onerror = (e) => {
+        clearTimeout(T.mute);
+        if (T.active && e.error !== 'interrupted' && e.error !== 'canceled') { R.stopTTS(); Toast.show('朗读中断：' + R.ttsWhy(e.error), { icon: 'info' }); }
+      };
       synth.speak(u);
     };
     T.speakNext = speakNext; speakNext();
@@ -11012,7 +11070,7 @@ const Reader = {
   },
   stopTTS() {
     const R = this; const T = R.tts; if (!T.active) { $('#tts-swap').dataset.state = 'a'; return; }
-    T.active = false; clearInterval(T.resume); try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+    T.active = false; clearInterval(T.resume); clearTimeout(T.mute); try { speechSynthesis.cancel(); } catch (e) { /* ignore */ }
     $$('#r-flow p.is-speaking').forEach((x) => x.classList.remove('is-speaking'));
     $('#tts-swap').dataset.state = 'a'; R.updateUI();
   },
@@ -11020,7 +11078,11 @@ const Reader = {
     if (!('speechSynthesis' in window)) { Toast.show('当前浏览器不支持语音朗读', { icon: 'info' }); return; }
     this.stopTTS(); const u = new SpeechSynthesisUtterance(text);
     u.lang = (($('#r-flow') && $('#r-flow').getAttribute('lang')) || 'zh-CN');   // 同上：单段朗读也认正文语言
-    u.rate = S.cfg.settings.ttsRate; speechSynthesis.cancel(); speechSynthesis.speak(u);
+    u.rate = S.cfg.settings.ttsRate;
+    this.tts.utt = u; this.watchQuiet(u, '这台设备的语音合成没有响应');
+    u.onstart = () => { clearTimeout(this.tts.mute); };
+    u.onend = () => { clearTimeout(this.tts.mute); };
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
   },
 
   /* ---------- 自动翻页 / 定时 ---------- */
@@ -11608,6 +11670,26 @@ async function readStore(k) {
   if (v !== null) return v;
   return await idb.get(k, 8000);
 }
+/* 存储是否受保护。'granted' 才是浏览器承诺不因空间紧张回收本站数据 */
+const PERSIST_HINT_KEY = 'zhijian.persistHinted.v1';
+async function askPersist() {
+  try {
+    if (!navigator.storage || !navigator.storage.persist) { S.persist = 'unknown'; return; }
+    if (await navigator.storage.persisted()) { S.persist = 'granted'; return; }
+    S.persist = (await navigator.storage.persist()) ? 'granted' : 'denied';
+  } catch (e) { S.persist = 'unknown'; return; }
+  if (S.persist !== 'granted') {
+    /* 只提一次：这句话每次开都弹就成了噪音，反而让人以为出错了 */
+    let hinted = false;
+    try { hinted = !!localStorage.getItem(PERSIST_HINT_KEY); } catch (e) { hinted = true; }   // 存储写不进去就别再提示
+    if (!hinted) {
+      try { localStorage.setItem(PERSIST_HINT_KEY, '1'); } catch (e) { /* ignore */ }
+      /* 停留控制在 3 秒内：启动完成后不该有长定时器，守门测试盯着这一条 */
+      Toast.show('浏览器没把本站存储设为受保护，空间紧张时可能清掉书库；加到主屏幕会稳一些', { icon: 'info', dur: 2600 });
+    }
+  }
+}
+
 /* 按存储恢复书架来源。返回 false 表示「存储没读出来」，不是「确实没有来源」 */
 async function restoreSources() {
   S.srcs.length = 0;
@@ -11678,6 +11760,10 @@ async function restoreSources() {
   const bootFallback = $('#boot-fallback'); if (bootFallback) bootFallback.hidden = true;
   const wrapEl = $('#wrap'); if (wrapEl) wrapEl.hidden = false;   // 看门狗若抢先显示过兜底页，这里收回
   $('#search-input').value = ''; S.query = '';
+  /* 手机浏览器在存储吃紧时会直接清掉 IndexedDB：书库、进度、设置一起没。
+     申请持久化不会弹窗（Chrome 按站点黏度自己决定给不给），拿到之后就不会被自动回收。
+     以前这里一句都没申请，用户看到的是「用了几天的书库突然空了」 */
+  askPersist();
   // 刷新时先照上次的清单画书架（不读目录、不重建索引）；只有清单对不上来源时才真扫一次
   if (!S.srcs.length) renderShelf();
   else if (restoreSnap(await idb.get(SNAP_KEY))) { renderShelf(); scheduleReconcile(); }
